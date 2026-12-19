@@ -230,3 +230,15 @@ def test_a_part_that_only_restates_an_earlier_one_is_dropped():
     part2 = ('Notification sent: "The webhook says: Amazon person at the door". Note: the HUD pop-up had a '
              'connectivity error (device bridge unreachable), so it was delivered to the HUD rather than your laptop.')
     assert _restates(part2, [part1])
+
+
+def test_mcp_schema_hides_server_filled_args_and_brief_cuts_the_docstring():
+    from jarvis_hub.mcp.registry import _brief, _slim
+    schema = {"type": "object", "required": ["query", "user_google_email"],
+              "properties": {"query": {"type": "string"}, "user_google_email": {"type": "string"},
+                             "page_token": {"type": "string"}}}
+    slim = _slim(schema, {"user_google_email", "page_token"})
+    assert slim["properties"].keys() == {"query"} and slim["required"] == ["query"]
+    assert _slim(schema, set()) is schema
+    assert _brief("Searches Gmail.\nUses the query syntax.\n\nArgs:\n  query: x") == "Searches Gmail.\nUses the query syntax."
+    assert _brief("Gets events.\nArgs:\n  q: x") == "Gets events."

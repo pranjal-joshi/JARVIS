@@ -124,6 +124,22 @@ CARDS: dict[str, Card] = {
                               "build a knowledge base for this repo"), "jobs"),
     "job_status": Card(("how's the job going", "is the background job done yet", "what did the job find"), "jobs"),
     "cancel_job": Card(("stop the job", "cancel that background job"), "jobs"),
+    # Google Workspace (MCP server "google"): search finds ids, read opens one, so each pair is a family
+    "google__search_gmail_messages": Card(("any new emails", "check my gmail", "did the bank email me",
+                                           "find the email from Rohan about the trip", "emails from last week",
+                                           "what's in my inbox"), "email",
+                                          "phone notifications or texts (use phone_notifications or read_texts)"),
+    "google__get_gmail_message_content": Card(("read that email", "what does the email from HR say",
+                                               "open the latest email from Amazon"), "email"),
+    "google__search_drive_files": Card(("find my resume in drive", "search google drive for the budget",
+                                        "which docs did I edit this week", "find the trip spreadsheet"), "drive",
+                                       "files on the laptop (use list_files)"),
+    "google__get_drive_file_content": Card(("read the budget doc", "what's in my resume", "open that google doc"),
+                                           "drive"),
+    "google__read_sheet_values": Card(("read the expenses sheet", "what's in the trip spreadsheet",
+                                       "show the totals in my budget sheet"), "drive"),
+    "google__get_events": Card(("what's on my calendar today", "any meetings tomorrow", "when is my next meeting",
+                                "am I free on Friday afternoon", "what's my schedule this week")),
 }
 
 

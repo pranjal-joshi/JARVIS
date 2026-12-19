@@ -101,6 +101,19 @@ def _hinted_risk(tool) -> Risk | None:
     return None
 
 
+def _slim(schema: dict, hide: set[str]) -> dict:
+    """The schema without the hidden arguments (the server fills them: an account, a page token)."""
+    if not hide or not schema:
+        return schema
+    return {**schema, "properties": {k: v for k, v in (schema.get("properties") or {}).items() if k not in hide},
+            "required": [r for r in schema.get("required") or [] if r not in hide]}
+
+
+def _brief(text: str) -> str:
+    """A docstring's opening paragraph: a 2B model reads every word of a tool's description."""
+    return text.strip().split("\n\n", 1)[0].split("\nArgs:", 1)[0].strip()
+
+
 def _text(result) -> str:
     parts = [getattr(b, "text", None) or f"[{getattr(b, 'type', 'content')}]"
              for b in (result.content or [])]
@@ -174,6 +187,8 @@ class ToolRegistry:
             cursor = page.next_cursor
 
         allow = server.get("allow") or {}
+        hide = set(server.get("hide_params") or [])  # arguments the model never sees or sends
+        brief = server.get("brief", False)
         exposed = 0
         for t in tools:
             risk = classify(t.name, allow, _hinted_risk(t))
@@ -181,10 +196,11 @@ class ToolRegistry:
                 continue
 
             async def call(args: dict, _ctx: ToolCtx, _name=t.name) -> str:
-                return _text(await client.call_tool(_name, args))
+                return _text(await client.call_tool(_name, {k: v for k, v in args.items() if k not in hide}))
 
-            self.add(Tool(f"{key}__{t.name}", key, t.description or t.title or t.name,
-                          t.input_schema or {}, risk, call))
+            desc = t.description or t.title or t.name
+            self.add(Tool(f"{key}__{t.name}", key, _brief(desc) if brief else desc,
+                          _slim(t.input_schema or {}, hide), risk, call))
             exposed += 1
         self.status[key] = f"connected: {exposed}/{len(tools)} tools allowed"
         log.info("MCP %s: %s", key, self.status[key])

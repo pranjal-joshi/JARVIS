@@ -146,3 +146,17 @@ def test_remember_is_offered_and_remind_me_what_is_a_question():
     # "remind me what I'm called" asks the notes, so the timer and reminder tools stay out
     got = offered("remind me what I'm called again")
     assert "kb_search" in got and not got & {"set_timer", "list_timers"}
+
+
+def test_google_requests_dont_drag_in_web_search():
+    reg = registry([])
+    reg.add(Tool("web_search", "builtin", "search the web", {"type": "object", "properties": {}}, Risk.READ, None))
+    reg.add(Tool("google__search_gmail_messages", "google", "search email", {"type": "object", "properties": {}},
+                 Risk.READ, None))
+    sel = ToolSelector(FakeEmbedder(False), "m", 1)
+
+    def offered(say):
+        return {t.name for t in asyncio.run(sel.rank(reg.all(), [{"role": "user", "content": say}])).tools}
+    assert "web_search" not in offered("search my email for the flight ticket")
+    assert "web_search" not in offered("what's in my google drive")
+    assert "web_search" in offered("google the cricket score")

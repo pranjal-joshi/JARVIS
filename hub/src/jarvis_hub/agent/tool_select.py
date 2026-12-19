@@ -20,10 +20,11 @@ CORE = ("get_time", "calculate", "kb_search")  # cheap, and often needed alongsi
 # matched ask_opencode best ("how to use" ~ "use opencode to explain"), and a link matched nothing.
 URL = re.compile(r"https?://\S+|\bwww\.\S+|\b[\w-]+\.(?:com|org|net|io|ai|dev|tools|in|co)(?:/\S*)?\b", re.I)
 WANTS = ((URL, ("fetch_page", "web_search")),
-         (re.compile(r"\b(?:web|online|internet|google|search (?:for|about|the)|look (?:it |that )?up|latest|news|"
+         (re.compile(r"\b(?:web|online|internet|google(?! (?:drive|docs?|sheets?|calendar|mail))|search (?:for|about|the)|look (?:it |that )?up|latest|news|"
                      r"github|reddit|youtube|stack ?overflow|wikipedia|documentation|docs)\b", re.I), ("web_search",)),
-         # "search X" that doesn't say the notes: the web is offered beside search_notes (always offered)
-         (re.compile(r"\bsearch\b(?![^.?!]*\b(?:notes?|memory|memories|journal|kb|knowledge base)\b)", re.I),
+         # "search X" that doesn't say the notes or a Google service: the web is offered beside search_notes
+         (re.compile(r"\bsearch\b(?![^.?!]*\b(?:notes?|memory|memories|journal|kb|knowledge base|e-?mails?|inbox|g?mail|drive|docs?|sheets?|"
+                     r"calendar)\b)", re.I),
           ("web_search",)))
 # Asked to keep something: the memory tool whatever the embeddings score ("also remember that we need a nightly
 # job..." matched skills and dreaming, and remember wasn't offered).

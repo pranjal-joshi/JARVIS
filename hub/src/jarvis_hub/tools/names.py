@@ -1,6 +1,6 @@
 """Tool names as the model sees them. Small models pick a tool mostly by its name, so these follow how
 people talk ("send_text", not "adb_sms_send"). Everything else (audit log, events, the HUD, approvals,
-settings) keeps the internal name. Tools not listed here (MCP servers, get_time...) keep their own."""
+settings) keeps the internal name. Tools not listed here (most MCP tools, get_time...) keep their own."""
 
 MODEL_NAMES = {
     "kb_search": "search_notes",
@@ -46,6 +46,13 @@ MODEL_NAMES = {
     "adb_shell": "phone_shell",
     "adb_install": "install_phone_app",
     "adb_uninstall": "uninstall_phone_app",
+    # Google Workspace (MCP server "google", read-only)
+    "google__search_gmail_messages": "search_email",
+    "google__get_gmail_message_content": "read_email",
+    "google__search_drive_files": "search_drive",
+    "google__get_drive_file_content": "read_drive_file",
+    "google__get_events": "calendar_events",
+    "google__read_sheet_values": "read_sheet",
 }
 _INTERNAL = {v: k for k, v in MODEL_NAMES.items()}
 
