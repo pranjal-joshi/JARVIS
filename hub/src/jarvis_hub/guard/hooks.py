@@ -26,7 +26,7 @@ from jarvis_hub.tools.when import clock, day_words, repeat_of
 
 # tools whose output is someone else's words
 TAINT_SOURCES = {"web_search", "fetch_page", "adb_notifications", "adb_sms_read", "adb_call_log", "fs_read",
-                 "fs_list", "win_ps_read", "win_ps_run"}
+                 "fs_list", "ps_read", "ps_run"}
 # reads whose full text shouldn't sit in the audit log (it keeps a short note instead)
 REDACT_IN_AUDIT = {"adb_notifications", "adb_sms_read", "adb_call_log", "fs_read"}
 
@@ -312,7 +312,7 @@ TASK_PAGE = re.compile(r" \[([^\]\n]+)\]$", re.M)  # kb_tasks: "TODO text [page]
 PAGE_HEAD = re.compile(r"^# (.+)$", re.M)  # kb_read_page: "# page"
 SOURCE_LABEL = {"web_search": "a web search", "fetch_page": "a web page", "adb_notifications": "phone notifications",
                 "adb_sms_read": "text messages", "adb_call_log": "the call log", "fs_read": "a file",
-                "fs_list": "a folder listing", "win_ps_read": "PowerShell output", "win_ps_run": "PowerShell output"}
+                "fs_list": "a folder listing", "ps_read": "PowerShell output", "ps_run": "PowerShell output"}
 
 
 def _outside(page: str) -> bool:

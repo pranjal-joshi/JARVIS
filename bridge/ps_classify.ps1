@@ -17,8 +17,13 @@ if ($errors.Count) { @{ error = $errors[0].Message } | ConvertTo-Json -Compress;
 $readVerbs = 'Get','Test','Measure','Select','Where','Sort','Format','Group','Compare','Find','Resolve','Search',
              'ConvertTo','ConvertFrom','Join','Split','Read','Show','Trace'
 $readExtra = 'Out-String','Out-Null','Write-Output','ForEach-Object','Where-Object','Select-String'
-$readNative = 'whoami','hostname','systeminfo','tasklist','nvidia-smi','netstat','where','ipconfig','driverquery',
-              'getmac','nslookup','ping','tracert','query'
+# look-only macOS tools (the ones that can also change things are narrowed below by their arguments)
+$readNative = 'whoami','hostname','uname','sw_vers','uptime','df','du','ps','vm_stat','pmset','sysctl','ioreg',
+              'system_profiler','ifconfig','netstat','nslookup','dig','host','ping','traceroute','networksetup',
+              'scutil','lsof','which','date','cal','mdfind','mdls','top','pgrep','id','groups','w','who','last',
+              'arp','route','nettop','powermetrics','log','diskutil','defaults','tmutil','softwareupdate','csrutil',
+              'spctl','stat','file','wc','head','tail','cat','ls','find','grep','sort','uniq','cut','tr',
+              'jq','gh','az','git','brew','docker','kubectl'
 $fileCmdlets = 'Remove-Item','Set-Content','Add-Content','Out-File','Clear-Content','Move-Item','Copy-Item',
                'Rename-Item','New-Item','Clear-Item','Set-Item','Remove-ItemProperty','Set-ItemProperty',
                'New-ItemProperty','Rename-ItemProperty','Copy-ItemProperty','Move-ItemProperty','Clear-ItemProperty',
@@ -32,10 +37,15 @@ $opaque = 'Invoke-Expression','Invoke-Command','Start-Job','Start-ThreadJob','Re
           'Remove-Service','Enable-PSRemoting','New-PSSession','Enter-PSSession','Set-MpPreference',
           'Add-MpPreference','Disable-WindowsOptionalFeature','Enable-WindowsOptionalFeature','New-LocalUser',
           'Remove-LocalUser','Set-LocalUser','Add-LocalGroupMember'
-$fileNative = 'cmd','powershell','pwsh','wscript','cscript','mshta','rundll32','regsvr32','reg','del','erase','rd',
-              'rmdir','robocopy','xcopy','copy','move','ren','format','diskpart','takeown','icacls','cacls','cipher',
-              'sdelete','attrib','bcdedit','vssadmin','wbadmin','schtasks','sc','net','netsh','bitsadmin','certutil',
-              'curl','wget','fsutil','mklink','compact','expand','tar','7z','winget','choco','msiexec','shutdown'
+# macOS tools that write, move or delete files, run other code (shells, interpreters, osascript), read secrets
+# (security: the keychain) or download; refused whatever the policy says
+$fileNative = 'pwsh','sh','bash','zsh','fish','csh','tcsh','ksh','dash','env','sudo','su','doas','xargs','nohup',
+              'osascript','osacompile','automator','shortcuts','python','python3','perl','ruby','node','php','lua',
+              'swift','rm','rmdir','mv','cp','ln','dd','tee','touch','mkdir','chmod','chown','chgrp','chflags','xattr',
+              'truncate','shred','srm','rsync','scp','sftp','ditto','install','patch','sed','awk','ed','ex','vi','vim',
+              'nano','tar','zip','unzip','gzip','gunzip','bzip2','xz','7z','cpio','curl','wget','open','launchctl',
+              'crontab','at','security','sqlite3','hdiutil','mount','umount','shutdown','reboot','halt','kextload',
+              'pkgutil','installer','codesign','dscl','sysadminctl','nvram','bless','fdesetup','mdutil'
 $readMethods = '^(Get|To|Substring|Split|Replace|Trim|TrimStart|TrimEnd|Contains|StartsWith|EndsWith|IndexOf|' +
                'LastIndexOf|Equals|CompareTo|PadLeft|PadRight|Format|Join|Round|Floor|Ceiling|Abs|Max|Min|Add|' +
                'AddDays|AddHours|AddMinutes|AddSeconds|AddMonths|AddYears|Subtract|Parse|TryParse|Exists|Where|' +
@@ -63,8 +73,33 @@ foreach ($c in $ast.FindAll({ $args[0] -is [System.Management.Automation.Languag
   if ($isNative) {
     if ($fileNative -contains $base) { Mark-Block "runs $base, which can change files or hide what it runs" }
     elseif ($readNative -contains $base) {
-      if ($base -eq 'ipconfig' -and $c.Extent.Text -match '/(release|renew|flushdns|registerdns|setclassid)') {
-        Not-Read 'ipconfig changes network settings'
+      # tools that only look with some arguments: anything else is a change (asks), and file deletes are refused
+      $argv = @($c.CommandElements | Select-Object -Skip 1 | ForEach-Object { $_.Extent.Text })
+      $t = $c.Extent.Text
+      if ($base -eq 'find' -and $t -match '(?i)\s-(delete|exec|execdir|ok|okdir|fprint\w*|fls)\b') {
+        Mark-Block 'runs find with -delete or -exec, which can change files'
+      } elseif (($base -eq 'pmset' -and $argv[0] -notmatch '^-g') -or
+                ($base -eq 'sysctl' -and $t -match '(?i)\s-w\b|=') -or
+                ($base -eq 'ifconfig' -and $argv.Count -gt 1 -and $argv[0] -ne '-a') -or
+                ($base -eq 'networksetup' -and $argv[0] -notmatch '^-(get|list|show|print|version|help)') -or
+                ($base -eq 'scutil' -and $argv[0] -notin '--get','--dns','--proxy','--nwi','-r') -or
+                ($base -eq 'diskutil' -and $argv[0] -notin 'list','info','apfs') -or
+                ($base -eq 'diskutil' -and $argv[0] -eq 'apfs' -and $argv[1] -notmatch '^list') -or
+                ($base -eq 'defaults' -and $argv[0] -notin 'read','read-type','domains','find','help') -or
+                ($base -eq 'tmutil' -and $argv[0] -notin 'listbackups','latestbackup','status','destinationinfo','version') -or
+                ($base -eq 'softwareupdate' -and $argv[0] -notin '-l','--list','--history') -or
+                ($base -in 'csrutil','spctl' -and $argv[0] -notin 'status','--status','--assess') -or
+                ($base -eq 'log' -and $argv[0] -notin 'show','stream','stats') -or
+                ($base -eq 'route' -and $argv[0] -notin 'get','-n') -or
+                ($base -eq 'arp' -and $t -match '(?i)\s-(d|s|S|f)\b') -or
+                ($base -eq 'top' -and $t -notmatch '\s-l\s*\d') -or
+                ($base -eq 'git' -and $argv[0] -notin 'status','log','diff','show','branch','remote','rev-parse','ls-files','describe','tag') -or
+                ($base -eq 'brew' -and $argv[0] -notin 'list','info','outdated','search','--version','config','deps','leaves') -or
+                ($base -eq 'docker' -and $argv[0] -notin 'ps','images','info','version','stats','inspect','logs') -or
+                ($base -eq 'kubectl' -and $argv[0] -notin 'get','describe','logs','top','version','config') -or
+                ($base -in 'gh','az' -and ($t -match '(?i)\s(create|delete|edit|merge|close|reopen|comment|set|update|add|remove|login|logout|run|deploy|start|stop|restart|upload|download|clone|fork|sync)\b' -or
+                                           $t -match '(?i)\sapi\b.*\s(-X|--method|-f|-F|--field|--raw-field|--input)\b'))) {
+        Not-Read "runs $base with arguments that can change things"
       }
     } else { Not-Read "runs $base" }
     continue

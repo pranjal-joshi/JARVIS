@@ -61,7 +61,7 @@ def setup(llm, selector=None):
 
     tool("kb_search", {"query": {"type": "string"}}, desc="search the notes", reply="[jarvis/people] My name is Pranjal")
     tool("notify", {"text": {"type": "string"}}, Risk.WRITE, "show a notification")
-    tool("win_media", {"key": {"type": "string", "enum": ["play_pause", "next"]}, "times": {"type": "integer"}},
+    tool("mac_media", {"key": {"type": "string", "enum": ["play_pause", "next"]}, "times": {"type": "integer"}},
          Risk.WRITE, "media keys")
     tool("get_time", {}, desc="time now")
     tool("kb_correct", {"wrong": {"type": "string"}, "fact": {"type": "string"}}, Risk.WRITE, "fix a memory")
@@ -111,7 +111,7 @@ def test_fixed_arguments_reach_the_tool_and_bad_ones_are_audited_as_rejected():
     llm = ScriptLLM([call("media_control", key="Next"), say("ok")])
     a, ran = setup(llm)
     assert ask(a, "next song") == "I've skipped to the next track, sir."  # a fixed reply for a simple action
-    assert ran == [("win_media", {"key": "next"})]
+    assert ran == [("mac_media", {"key": "next"})]
     llm = ScriptLLM([call("media_control", key="louder"), say("I couldn't, sir.")])
     a, ran = setup(llm)
     ask(a, "louder")
@@ -293,14 +293,14 @@ def test_a_part_that_did_its_work_doesnt_claim_the_next_part():
 
 def test_status_reads_get_a_fixed_reply():
     from jarvis_hub.agent.tool_agent import _status
-    assert _status("win_ps_read", {"check": "disk_space"}, "Drive C: 342.1 GB free of 952 GB (64% used)") == \
+    assert _status("ps_read", {"check": "disk_space"}, "Drive C: 342.1 GB free of 952 GB (64% used)") == \
         "Drive C has 342.1 GB free of 952 GB (64% used), sir."
     assert _status("adb_info", {}, "Pixel 8 (Android 15): battery 54%, charging; foreground app: com.whatsapp") == \
         "Your phone is at 54% and charging, with com.whatsapp on screen, sir."
-    assert _status("win_info", {}, "Battery 81%, on battery; memory 62% used of 15.7 GB; up 3 h 2 min; "
+    assert _status("mac_info", {}, "Battery 81%, on battery; memory 62% used of 15.7 GB; up 3 h 2 min; "
                    "active window: Spotify") == ("Your laptop is at 81% and on battery, with memory 62% used of "
                                                  "15.7 GB; the active window is Spotify, sir.")
-    assert _status("win_ps_read", {"check": "top_cpu"}, "Name Id") is None  # the model words the rest
+    assert _status("ps_read", {"check": "top_cpu"}, "Name Id") is None  # the model words the rest
 
 
 def test_a_follow_up_searches_for_who_the_last_question_was_about():
@@ -356,7 +356,7 @@ def test_each_part_runs_with_its_own_turn_and_the_reply_covers_all_of_them():
     llm = ScriptLLM([call("media_control", key="play_pause"), call("send_notification", text="stand up")])
     a, ran = setup(llm)
     reply = ask(a, "pause the music and show a notification saying stand up")
-    assert ran == [("win_media", {"key": "play_pause"}), ("notify", {"text": "stand up"})]
+    assert ran == [("mac_media", {"key": "play_pause"}), ("notify", {"text": "stand up"})]
     assert reply == 'I\'ve paused or resumed the music, sir. I\'ve sent the notification "stand up", sir.'
     second = [m for m in llm.seen[1] if m["role"] == "user"][-1]["content"]
     assert "Now do only part 2" in second and "paused or resumed the music" in second  # told what's done
@@ -1061,7 +1061,7 @@ def test_a_parts_verb_says_what_it_must_do():
     assert part_need("notify me saying stand up", offered).tools >= {"notify"}
     assert part_need("remind me to stretch in 5 minutes", offered).kind == "timer"
     assert part_need("save it to my notes", offered).kind == "notes"
-    assert part_need("pause the music", offered).tools == {"notify", "win_media", "kb_correct"}  # what changes things
+    assert part_need("pause the music", offered).tools == {"notify", "mac_media", "kb_correct"}  # what changes things
     assert part_need("tell me a joke", offered) is None and part_need("what time is it?", offered) is None
     assert part_need("remind me what my name is", offered) is None
 

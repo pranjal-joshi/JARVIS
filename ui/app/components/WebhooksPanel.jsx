@@ -131,7 +131,7 @@ export default function WebhooksPanel({ version }) {
             {copied === "curl" ? "copied" : "copy curl"}
           </button>
           <button type="button" className="gate" disabled={!on} onClick={() => copy("ps", ps)}
-            title="Invoke-RestMethod for Windows PowerShell / pwsh (curl's quoting breaks there)">
+            title="Invoke-RestMethod for PowerShell 7 (pwsh)">
             {copied === "ps" ? "copied" : "copy PowerShell"}
           </button>
           <button type="button" className="gate" onClick={() => copy("url", url)}>{copied === "url" ? "copied" : "copy url"}</button>

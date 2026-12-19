@@ -1550,9 +1550,9 @@ _MEDIA = {"play_pause": "paused or resumed the music", "next": "skipped to the n
           "previous": "gone back a track", "stop": "stopped the music", "mute": "muted the laptop",
           "volume_down": "turned the laptop volume down", "volume_up": "turned the laptop volume up"}
 _DONE = {
-    "win_media": lambda a: _MEDIA.get(str(a.get("key")), f"pressed {a.get('key')} on the laptop"),
-    "win_open": lambda a: f"opened {a.get('target')} on the laptop",
-    "win_lock": lambda a: "locked the laptop",
+    "mac_media": lambda a: _MEDIA.get(str(a.get("key")), f"pressed {a.get('key')} on the laptop"),
+    "mac_open": lambda a: f"opened {a.get('target')} on the laptop",
+    "mac_lock": lambda a: "locked the laptop",
     "adb_open_app": lambda a: f"opened {a.get('package')} on your phone",
     "adb_key": lambda a: f"pressed {str(a.get('key', '')).replace('_', ' ')} on your phone",
     "notify": lambda a: f"sent the notification \"{a.get('text')}\"",
@@ -1623,7 +1623,7 @@ def _disk(args: dict, body: str) -> str | None:
         + ", sir."
 
 
-_STATUS = {"win_info": lambda a, b: _laptop(b), "adb_info": lambda a, b: _phone(b), "win_ps_read": _disk}
+_STATUS = {"mac_info": lambda a, b: _laptop(b), "adb_info": lambda a, b: _phone(b), "ps_read": _disk}
 
 
 def _status(name: str, args: dict, body: str) -> str | None:

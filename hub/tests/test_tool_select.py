@@ -62,7 +62,7 @@ def registry(ran):
     tool("adb_sms_send", "send a text message", Risk.WRITE, ("to", "text"))
     tool("weather", "weather forecast")
     tool("set_timer", "start a timer")
-    tool("win_lock", "lock the laptop")
+    tool("mac_lock", "lock the laptop")
     tool("adb_call", "phone call someone")
     tool("adb_tap", "tap the phone screen")
     tool("list_timers", "running timer list")

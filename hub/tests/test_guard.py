@@ -40,7 +40,7 @@ rules:
   - {tool: open_on_laptop, args: {app: "^notepad$"}, action: allow}
 """)
     sms, web = tool("adb_sms_send", Risk.DESTRUCTIVE), tool("web_search", Risk.EXTERNAL)
-    win = Tool("win_open", "devices", "", {}, Risk.DESTRUCTIVE, None)
+    win = Tool("mac_open", "devices", "", {}, Risk.DESTRUCTIVE, None)
     assert pol.decide(sms, {}, Source.SATELLITE).action == "deny"
     assert pol.decide(sms, {}, Source.WEB).action == "ask"
     assert pol.decide(web, {}, Source.WEB, now=datetime(2026, 11, 2, 3)).action == "deny"

@@ -1,4 +1,4 @@
-"""Device tools: this Windows laptop and Android phones/tablets over LAN ADB, via the device
+"""Device tools: this Mac and Android phones/tablets over LAN ADB, via the device
 bridge on the host (bridge/device_bridge.py), which enforces the app and device allow-lists.
 
 Risk: looking (info, screenshots, device list) is a read; media keys, opening an app or URL,
@@ -14,32 +14,32 @@ from jarvis_hub.guard.validate import actionable, options
 from jarvis_hub.config import Settings
 from jarvis_hub.mcp.registry import Tool, ToolCtx, ToolRegistry
 
-WIN_KEYS = ["play_pause", "next", "previous", "stop", "mute", "volume_up", "volume_down"]
-ADB_KEYS = WIN_KEYS[:3] + ["volume_up", "volume_down", "mute", "home", "back", "wake", "sleep"]
+MAC_KEYS = ["play_pause", "next", "previous", "stop", "mute", "volume_up", "volume_down"]
+ADB_KEYS = MAC_KEYS[:3] + ["volume_up", "volume_down", "mute", "home", "back", "wake", "sleep"]
 
 
 # Ready-made look-only PowerShell for common questions: a 2B model writes PowerShell poorly (made-up
 # parameters and cmdlets), but picks a name from a list well. `command` stays for anything else.
 PS_CHECKS = {
-    # one plain sentence per drive: a 2B model misreads a table of free and used columns
-    "disk_space": "Get-PSDrive -PSProvider FileSystem | Where-Object Used | ForEach-Object { "
-                  "'Drive {0}: {1} GB free of {2} GB ({3}% used)' -f $_.Name, [math]::Round($_.Free/1GB,1), "
-                  "[math]::Round(($_.Used+$_.Free)/1GB,1), [math]::Round(100*$_.Used/($_.Used+$_.Free)) }",
-    "top_cpu": "Get-Process | Sort-Object CPU -Descending | Select-Object -First 8 Name, Id, "
-               "@{n='CPUSeconds';e={[math]::Round($_.CPU)}}, @{n='MemoryMB';e={[math]::Round($_.WorkingSet64/1MB)}}",
-    "top_memory": "Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 8 Name, Id, "
-                  "@{n='MemoryMB';e={[math]::Round($_.WorkingSet64/1MB)}}",
-    "uptime": "(Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime | Select-Object Days, Hours, Minutes",
-    "network": "Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object InterfaceAlias, "
-               "@{n='IPv4';e={$_.IPv4Address.IPAddress}}, @{n='Gateway';e={$_.IPv4DefaultGateway.NextHop}}",
-    "gpu": "nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv",
-    "installed_apps": r"Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, "
-                      r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | "
-                      "Where-Object DisplayName | Sort-Object DisplayName -Unique | Select-Object -ExpandProperty DisplayName",
-    "startup_apps": "Get-CimInstance Win32_StartupCommand | Select-Object Name, Location",
-    "find_file": "Get-ChildItem -Path $HOME -Recurse -File -Filter '*{name}*' -ErrorAction SilentlyContinue | "
-                 "Select-Object -First 15 FullName, @{n='KB';e={[math]::Round($_.Length/1KB)}}, LastWriteTime",
-    "recent_files": "Get-ChildItem -Path $HOME\\Documents, $HOME\\Downloads, $HOME\\Desktop -Recurse -Depth 2 -File "
+    # one plain sentence per drive: a 2B model misreads a table of free and used columns. On APFS the Data
+    # volume holds your files and shares free space with the rest of the disk, so it stands for the disk.
+    "disk_space": "df -k /System/Volumes/Data | Select-Object -Skip 1 | ForEach-Object { $f = -split $_; "
+                  "'Drive Mac: {0} GB free of {1} GB ({2}% used)' -f [math]::Round($f[3]/1MB,1), "
+                  "[math]::Round($f[1]/1MB,1), [math]::Round(100*($f[1]-$f[3])/$f[1]) }",
+    "top_cpu": "ps -Aceo pid,pcpu,rss,comm -r | Select-Object -First 9",
+    "top_memory": "ps -Aceo pid,rss,pcpu,comm -m | Select-Object -First 9",
+    "uptime": "Get-Uptime | Select-Object Days, Hours, Minutes",
+    "network": r"$i = ((route -n get default | Select-String 'interface:') -split ':\s*')[1].Trim(); "
+               "route -n get default | Select-String 'gateway|interface'; ifconfig $i | Select-String 'inet '",
+    "gpu": "system_profiler SPDisplaysDataType",
+    "installed_apps": "Get-ChildItem /Applications, $HOME/Applications -Filter *.app -ErrorAction SilentlyContinue | "
+                      "ForEach-Object { $_.Name -replace '\\.app$', '' } | Sort-Object -Unique",
+    "startup_apps": "Get-ChildItem $HOME/Library/LaunchAgents, /Library/LaunchAgents, /Library/LaunchDaemons "
+                    "-Filter *.plist -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name",
+    # mdfind logs its locale loading on stderr: merge it in and drop those lines
+    "find_file": "mdfind -onlyin $HOME -name '{name}' 2>&1 | Where-Object { $_ -notmatch 'UserQueryParser' } | "
+                 "Select-Object -First 15",
+    "recent_files": "Get-ChildItem -Path $HOME/Documents, $HOME/Downloads, $HOME/Desktop -Recurse -Depth 2 -File "
                     "-ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | "
                     "Select-Object -First 15 FullName, LastWriteTime",
 }
@@ -68,29 +68,30 @@ def _obj(props: dict, required: list[str] | None = None) -> dict:
 # which it still accepts.
 S = {"type": "string"}
 SPECS = [  # name, description, parameters, risk
-    ("win_info", "This laptop's battery, memory and active window. Use for: 'laptop battery', "
+    ("mac_info", "This laptop's battery, memory and active window. Use for: 'laptop battery', "
      "'what's open on my laptop'.", _obj({}), Risk.READ),
-    ("win_media", "Press a media or volume key on this laptop. Use for: 'pause the music', 'next song', "
+    ("mac_media", "Press a media or volume key on this laptop. Use for: 'pause the music', 'next song', "
      "'volume up' (times = how many presses).",
-     _obj({"key": {"type": "string", "enum": WIN_KEYS}, "times": {"type": "integer"}}, ["key"]), Risk.WRITE),
-    ("win_open", "Open an app or a website on this laptop. Use for: 'open Spotify', 'open youtube.com'.",
+     _obj({"key": {"type": "string", "enum": MAC_KEYS}, "times": {"type": "integer"}}, ["key"]), Risk.WRITE),
+    ("mac_open", "Open an app or a website on this laptop. Use for: 'open Spotify', 'open youtube.com'.",
      _obj({"target": {"type": "string", "description": "app name or https URL"}}, ["target"]), Risk.WRITE),
-    ("win_lock", "Lock this laptop. Use for: 'lock my laptop'.", _obj({}), Risk.WRITE),
-    ("win_screenshot", "Save a screenshot of this laptop's screen.", _obj({}), Risk.READ),
+    ("mac_lock", "Lock this laptop. Use for: 'lock my laptop'.", _obj({}), Risk.WRITE),
+    ("mac_screenshot", "Save a screenshot of this laptop's screen.", _obj({}), Risk.READ),
     ("fs_list", "List a folder on this laptop (read-only). Use for: 'what's in my Downloads folder'. "
      "Empty path = the shared folders and drives.",
-     _obj({"path": {"type": "string", "description": "e.g. C:\\Users or notes/2026"}}), Risk.READ),
+     _obj({"path": {"type": "string", "description": "e.g. downloads or documents/notes"}}), Risk.READ),
     ("fs_read", "Read a text file on this laptop (read-only). Use for: 'read my packing list'.",
-     _obj({"path": {"type": "string", "description": "e.g. C:\\Users\\me\\notes.txt"}}, ["path"]), Risk.READ),
-    ("win_ps_read", "Look something up on this laptop. Prefer a check: disk_space, top_cpu, top_memory, uptime, "
+     _obj({"path": {"type": "string", "description": "e.g. ~/Documents/notes.txt or notes/todo.md"}}, ["path"]), Risk.READ),
+    ("ps_read", "Look something up on this laptop. Prefer a check: disk_space, top_cpu, top_memory, uptime, "
      "network, gpu, installed_apps, startup_apps, find_file (with name), recent_files. Otherwise give a "
-     "look-only PowerShell command (Get-/Test-/Measure-/Select-). Use for: 'how much disk space is free', "
+     "look-only PowerShell 7 command (Get-/Test-/Measure-/Select-) or look-only macOS tool (df, ps, sw_vers, "
+     "pmset -g, mdfind). Use for: 'how much disk space is free', "
      "'what's using my CPU', 'find my resume'.",
      _obj({"check": {"type": "string", "enum": list(PS_CHECKS)},
            "name": {"type": "string", "description": "for find_file: part of the file name"},
            "command": {"type": "string", "description": "only when no check fits: one PowerShell command line"}}),
      Risk.READ),
-    ("win_ps_run", "Run a PowerShell command that changes something on this laptop (stop a process, start an app, "
+    ("ps_run", "Run a PowerShell command that changes something on this laptop (stop a process, start an app, "
      "change a setting). The user approves it first. Files can't be written, moved or deleted. "
      "Use only when no other tool does it.",
      _obj({"command": {"type": "string", "description": "one PowerShell command line"}}, ["command"]),
@@ -164,7 +165,7 @@ def register_device_tools(reg: ToolRegistry, s: Settings) -> bool:
 
     def make(action: str):
         async def act(args: dict, ctx: ToolCtx) -> str:
-            if action == "win_ps_read":
+            if action == "ps_read":
                 args = ps_command(args)
                 if "error" in args:
                     return args["error"]

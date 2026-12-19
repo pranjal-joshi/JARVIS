@@ -34,7 +34,7 @@ def test_a_watcher_learns_first_then_notifies_only_new_items(tmp_path, monkeypat
 
     monkeypatch.setattr(wmod, "bridge_call", fake_bridge)
     notifier, skills = FakeNotifier(), FakeSkills()
-    w = {"name": "prs", "every": "5m", "title": "Ready to merge", "notify": ["windows", "hud"]}
+    w = {"name": "prs", "every": "5m", "title": "Ready to merge", "notify": ["mac", "hud"]}
 
     async def go():
         bus = EventBus()
@@ -51,13 +51,13 @@ def test_a_watcher_learns_first_then_notifies_only_new_items(tmp_path, monkeypat
     first, second, third, kinds = asyncio.run(go())
     assert first["learned"] and not notifier.sent[:0]
     assert [i["text"] for i in second["new"]] == ["PR 2"]
-    assert notifier.sent == [("Ready to merge", "PR 2", ("windows", "hud"))]
+    assert notifier.sent == [("Ready to merge", "PR 2", ("mac", "hud"))]
     assert skills.events == [("watch", "prs: PR 2")]
     assert third["new"] == []
     assert "fired" in kinds and "learned" in kinds
 
 
 def test_notification_targets_accept_plain_words():
-    assert targets_from("laptop, phone") == ["windows", "android"]
-    assert targets_from("all") == ["windows", "android", "hud", "voice"]
+    assert targets_from("laptop, phone") == ["mac", "android"]
+    assert targets_from("all") == ["mac", "android", "hud", "voice"]
     assert targets_from(["hud", "nonsense"]) == ["hud"]

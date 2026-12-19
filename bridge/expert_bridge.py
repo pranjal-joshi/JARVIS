@@ -78,13 +78,6 @@ def _exe(name: str) -> str:
     path = shutil.which(name)
     if not path:
         raise EngineError(f"{name} is not installed or not on PATH")
-    # npm installs a .cmd shim on Windows; batch files mangle multi-line arguments, so use the
-    # native binary the npm package ships next to it.
-    if path.lower().endswith((".cmd", ".bat")):
-        native = Path(path).parent / "node_modules" / f"{name}-ai" / "bin" / f"{name}.exe"
-        if native.exists():
-            return str(native)
-        raise EngineError(f"found only the {name} batch shim; set its .exe path on PATH")
     return path
 
 

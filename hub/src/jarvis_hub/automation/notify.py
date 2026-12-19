@@ -1,4 +1,4 @@
-"""Notifications to you: a Windows toast on this laptop, a notification on the phone (over ADB, or the Home
+"""Notifications to you: a macOS notification on this Mac, a notification on the phone (over ADB, or the Home
 Assistant notify service when no phone is connected), a line and a system notification in the HUD, and
 spoken on the satellites. Watchers use it directly; skills and chat use the send_notification tool.
 
@@ -14,8 +14,10 @@ from jarvis_hub.events.bus import Event, EventBus
 from jarvis_hub.mcp.registry import Tool, ToolCtx, ToolRegistry
 
 log = logging.getLogger(__name__)
-TARGETS = ("windows", "android", "hud", "voice")
-ALIASES = {"laptop": "windows", "pc": "windows", "computer": "windows", "desktop": "windows", "phone": "android",
+TARGETS = ("mac", "android", "hud", "voice")
+ALIASES = {"laptop": "mac", "macbook": "mac", "pc": "mac", "computer": "mac", "desktop": "mac",
+           "windows": "mac",  # saved by older watchers, timers and skills
+           "phone": "android",
            "mobile": "android", "screen": "hud", "speaker": "voice", "satellite": "voice", "say": "voice"}
 
 
@@ -37,8 +39,8 @@ class Notifier:
         title, text = (title or "JARVIS").strip()[:120], (text or "").strip()[:400]
         done: dict[str, str] = {}
         for t in targets_from(targets) or ["hud"]:
-            if t == "windows":
-                ok, res = await bridge_call(self.s, "win_notify", {"title": title, "text": text, "url": url}, 30)
+            if t == "mac":
+                ok, res = await bridge_call(self.s, "mac_notify", {"title": title, "text": text}, 30)
                 done[t] = "ok" if ok else str(res)
             elif t == "android":
                 ok, res = await bridge_call(self.s, "adb_notify", {"title": title, "text": text}, 30)
@@ -67,7 +69,7 @@ def register_notify_tool(reg: ToolRegistry, notifier: Notifier) -> None:
         text = str(args.get("text") or "").strip()
         if not text:
             return "ERROR: text is empty. Call send_notification again with the text to show."
-        targets = targets_from(args.get("to")) or ["windows", "hud"]
+        targets = targets_from(args.get("to")) or ["mac", "hud"]
         done = await notifier.send(str(args.get("title") or "JARVIS"), text, targets, origin="jarvis",
                                    request_id=ctx.request_id)
         failed = {t: r for t, r in done.items() if r != "ok"}
