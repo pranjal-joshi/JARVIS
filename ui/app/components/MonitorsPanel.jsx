@@ -16,7 +16,7 @@ const left = (s) => {
 };
 const PERIOD = { m: 60, h: 3600 };
 const period = (every) => { const m = /^(\d+)([mh])$/.exec(every || ""); return m ? +m[1] * PERIOD[m[2]] : 300; };
-const TARGET = { windows: "⊞", android: "▯", hud: "◫", voice: "◖" };
+const TARGET = { mac: "⌘", windows: "⌘", android: "▯", hud: "◫", voice: "◖" };
 
 // a thin ring that empties as the next run (or the timer's end) comes closer
 function Ring({ frac, warn }) {

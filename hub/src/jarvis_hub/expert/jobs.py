@@ -258,7 +258,7 @@ class Jobs:
         text = (j.get("summary") or j.get("error") or "").strip()[:300]
         line = f"The background job {what}" + (f": {text}" if text else ".") + (f" Saved to notes: {page}." if page else "")
         if self.notifier:
-            await self.notifier.send("Job " + what, line, ["hud", "windows"], origin="job")
+            await self.notifier.send("Job " + what, line, ["hud", "mac"], origin="job")
         self._publish(j["state"], {**j, "page": page})
         log.info("job %s %s (page %s)", j["id"], j["state"], page or "-")
 

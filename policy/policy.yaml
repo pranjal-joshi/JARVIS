@@ -36,17 +36,17 @@ rules:
     action: deny
     why: JARVIS may not write, move or delete files
   # look-only commands (powershell_read) run straight away; anything else (powershell_run) asks every time
-  - tool: win_ps_run
+  - tool: ps_run
     action: ask
-    why: runs a command that changes this laptop
+    why: runs a command that changes this Mac
 
   # Examples (remove the # to use):
   # - tool: web_search
   #   hours: "00-06"
   #   action: deny
   #   why: no outside calls at night
-  # - tool: win_open
-  #   args: {app: "^(notepad|calculator)$"}
+  # - tool: mac_open
+  #   args: {target: "^(notes|calculator)$"}
   #   action: allow
   # - tool: adb_*
   #   source: [satellite]

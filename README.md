@@ -99,16 +99,17 @@ approval in the HUD and the expert runs answer-only, with no tools. See [bridge/
   look at the house still just runs. The sample graph's injection page ([[Untrusted Clipping]]) is the test.
 - **Exposure.** Every host port binds to 127.0.0.1. Remote access is meant to go through Tailscale (later phase).
 - **Audit.** Every tool call (including denied/timed-out ones) is in the SQLite audit log (`/v1/audit`).
-- **Files and PowerShell on the laptop** (device bridge). `read_file`/`list_files` only read: folders listed in
-  `DEVICE_FILES_ALLOW`, or `*` for every local drive; credential-looking files (`.env`, keys, `.ssh`, password
+- **Files and PowerShell on the Mac** (device bridge, PowerShell 7 for macOS). `read_file`/`list_files` only read: folders listed in
+  `DEVICE_FILES_ALLOW`, or `*` for your home folder; credential-looking files (`.env`, keys, `.ssh`, password
   stores) stay unreadable. `powershell_read` runs look-only commands (or a named check such as `disk_space`)
   without asking; `powershell_run` asks every time. [bridge/ps_classify.ps1](bridge/ps_classify.ps1) checks each
-  command with PowerShell's parser and refuses file writes, moves and deletes, nested shells and `iex`. The output
+  command with PowerShell's parser and refuses file writes, moves and deletes (cmdlets and `rm`/`cp`/`mv`),
+  nested shells, `osascript` and `iex`. The output
   of both counts as outside text (taint).
 - **Webhooks.** `POST /v1/hooks/<name>` with the webhook secret starts `trigger: webhook` skills (Home Assistant,
   GitHub, Azure DevOps, IFTTT, scripts). Managed in the HUD under ⚙ → webhooks; see [docs/SKILLS.md](docs/SKILLS.md).
-- **Watchers and notifications.** A watcher is a look-only command (gh, az, Outlook COM, any PowerShell) the bridge
-  runs on a schedule; new items notify you (Windows toast, phone, HUD, voice) and fire `trigger: watch` skills.
+- **Watchers and notifications.** A watcher is a look-only command (gh, az, macOS tools, any PowerShell) the bridge
+  runs on a schedule; new items notify you (macOS notification, phone, HUD, voice) and fire `trigger: watch` skills.
   They live in `config/watchers.json` (not in git), changed only from the HUD's **watch** panel: the model has no
   tool for it, commands the PowerShell check blocks are refused, and one that isn't proven look-only needs your
   "I trust it". "Draft with Claude" there sends your description to Claude (only when you press it); you test and

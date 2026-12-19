@@ -12,9 +12,9 @@ const api = (path, init) => fetch(`/api/hub/${path}`, { cache: "no-store", ...in
 const post = (path, body, method = "POST") => api(path, {
   method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
 });
-const TARGETS = [["windows", "laptop"], ["android", "phone"], ["hud", "HUD"], ["voice", "voice"]];
+const TARGETS = [["mac", "laptop"], ["android", "phone"], ["hud", "HUD"], ["voice", "voice"]];
 const BLANK = { name: "", description: "", every: "5m", shell: "pwsh", command: "", key: "id", title: "", text: "",
-  url: "", notify: ["windows", "hud"], env: [], enabled: true };
+  url: "", notify: ["mac", "hud"], env: [], enabled: true };
 const why = async (r) => { try { return (await r.json()).detail || r.statusText; } catch { return r.statusText; } };
 
 export default function WatchPanel({ data, onChange }) {
@@ -189,8 +189,6 @@ export default function WatchPanel({ data, onChange }) {
               <label>every<input {...field("every")} placeholder="5m" /></label>
               <label className="wide">description<input {...field("description")} /></label>
               <label className="wide">command (prints JSON)<textarea rows={3} {...field("command")} spellCheck={false} /></label>
-              <label>shell<select {...field("shell")}><option value="pwsh">PowerShell 7</option>
-                <option value="powershell">Windows PowerShell 5.1</option></select></label>
               <label>item key<input {...field("key")} /></label>
               <label>title<input {...field("title")} /></label>
               <label>text<input {...field("text")} /></label>

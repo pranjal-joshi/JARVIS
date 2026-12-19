@@ -168,7 +168,7 @@ def register_reminder_tools(reg: ToolRegistry, reminders: Reminders) -> None:
                     "ask the user when.")
         to = targets_from(args.get("to")) or DEFAULT_TO
         r = reminders.add(text, at, repeat, to, weekday)
-        where = " and ".join({"android": "your phone", "hud": "the HUD", "windows": "the laptop",
+        where = " and ".join({"android": "your phone", "hud": "the HUD", "mac": "the laptop",
                               "voice": "the speakers"}[t] for t in to)
         start = f", starting {spoken(at, now)}" if repeat != "once" else ""
         # the reply as it stands (final_answer): when and where come from here, not from the model

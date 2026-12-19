@@ -643,8 +643,8 @@ async def _listening(uri: str) -> bool:
 
 
 async def _answers(url: str) -> bool:
-    """Up when anything answers, even 401 or 404: down means nothing is listening. Windows tries "localhost" as
-    ::1 first and takes ~2 s to give up on a service that only listens on IPv4, so connect gets 5 s."""
+    """Up when anything answers, even 401 or 404: down means nothing is listening. "localhost" can resolve to
+    ::1 first and take a while to give up on a service that only listens on IPv4, so connect gets 5 s."""
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(6, connect=5), verify=False) as c:
             await c.get(url)
@@ -742,7 +742,7 @@ class DraftBody(BaseModel):
 class NotifyBody(BaseModel):
     title: str = "JARVIS"
     text: str = "Test notification"
-    to: list[str] = ["windows", "hud"]
+    to: list[str] = ["mac", "hud"]
 
 
 def _bad(res) -> HTTPException:
@@ -839,7 +839,7 @@ async def notify_test(body: NotifyBody, request: Request, _: Source = Depends(re
     return await request.app.state.notifier.send(body.title, body.text, body.to, origin="test")
 
 
-DRAFT_PROMPT = """You write one "watcher" for a home assistant on a Windows 11 laptop. A watcher is a look-only command
+DRAFT_PROMPT = """You write one "watcher" for a home assistant on a Mac (macOS, Apple Silicon). A watcher is a look-only command
 that runs every few minutes; it prints JSON, and items not seen before notify the user.
 
 If something essential is missing and can't be found by a command (which repo or org, an Azure DevOps
@@ -850,22 +850,23 @@ Else reply with ONE JSON object and nothing else, with these fields:
   name: lower-case-with-dashes, 2-41 characters
   description: one sentence, what it watches
   every: like "5m" or "1h" (at least 1m; pick something polite for the API, usually 5m-15m)
-  shell: "pwsh" (PowerShell 7, default) or "powershell" (Windows PowerShell 5.1)
+  shell: "pwsh" (PowerShell 7 for macOS; the only shell)
   command: one PowerShell command line that PRINTS JSON: an array of objects (or one object). Prefer the
            tool's own JSON output (gh --json, az -o json); otherwise end with | ConvertTo-Json -Compress.
            It must only look: never write, move or delete files, no redirection (>), no Invoke-Expression,
-           no nested cmd/powershell, no -EncodedCommand.
+           no nested shells (bash, zsh, sh, pwsh), no osascript, no curl/wget, no -EncodedCommand. macOS tools
+           that only look (df, ps, pmset -g, sw_vers, mdfind, log show, defaults read) are fine.
   key: the field that identifies one item (so the same item never notifies twice), e.g. "url", "id", "number"
   title: short notification title
   text: notification text, a template with {field} placeholders (dots for nested: {repository.name})
   url: optional link template, e.g. "{url}"
-  notify: any of "windows", "android", "hud", "voice" (default ["windows", "hud"])
+  notify: any of "mac", "android", "hud", "voice" (default ["mac", "hud"])
   env: names of environment variables the command needs (e.g. a PAT the user keeps in .env), else []
 
 What this laptop has: the GitHub CLI gh (logged in; it may hold several accounts: a personal one can be
 used with $env:GH_TOKEN = (gh auth token --user NAME); prefer `gh search prs` / `gh pr list --repo`),
-the Azure CLI az with the azure-devops extension (az pipelines runs list --org URL --project NAME -o json),
-classic Outlook through COM when it is running (New-Object -ComObject Outlook.Application). Use
+the Azure CLI az with the azure-devops extension (az pipelines runs list --org URL --project NAME -o json)
+when installed, and the macOS command-line tools. There is no COM, registry or Windows cmdlet. Use
 placeholders like <your-org> only when the request doesn't say; never invent tokens or secrets.
 
 The user's request: """

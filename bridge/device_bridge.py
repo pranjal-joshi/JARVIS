@@ -1,12 +1,12 @@
-"""Device bridge: lets the JARVIS hub (in Docker) act on this Windows laptop and on Android
+"""Device bridge: lets the JARVIS hub (in Docker) act on this Mac and on Android
 devices reached over LAN ADB (wireless debugging).
 
 Runs on the host, bound to 127.0.0.1 (containers reach it as host.docker.internal).
-Standard library only:  uv run --no-project python bridge/device_bridge.py
+Standard library only (Python 3.10+):  python3 bridge/device_bridge.py
 
 Safety:
 - bearer token (DEVICE_BRIDGE_TOKEN from .env), constant-time compare;
-- a fixed list of actions, no shell passthrough on Windows; apps open only from DEVICE_WIN_APPS;
+- a fixed list of actions, no shell passthrough on the Mac; apps open only from DEVICE_MAC_APPS;
 - Android: only devices whose hardware serial (ro.serialno) is in DEVICE_ADB_ALLOW are touched
   (the wireless-debugging ip:port changes every session, the hardware serial doesn't);
 - the hub decides which actions need approval (tap, type, install, uninstall, shell);
@@ -14,7 +14,6 @@ Safety:
 """
 
 import base64
-import ctypes
 import difflib
 import hmac
 import json
@@ -61,9 +60,10 @@ def _allowed() -> set[str]:
         return ADB_ALLOW | set(json.loads(ALLOW_FILE.read_text(encoding="utf-8")))
     except (OSError, ValueError):
         return set(ADB_ALLOW)
-# name=target pairs: an exe/shell target (e.g. notepad, calc, spotify:) or a .lnk/.exe path
-WIN_APPS = dict(p.split("=", 1) for p in CFG.get("DEVICE_WIN_APPS", "notepad=notepad.exe,calculator=calc.exe")
-                .split(",") if "=" in p)
+# name=App pairs: what you say -> the app's name as Finder shows it (opened with `open -a`)
+MAC_APPS = {k.strip().lower(): v.strip() for k, v in (p.split("=", 1) for p in CFG.get(
+    "DEVICE_MAC_APPS", "notes=Notes,calculator=Calculator,music=Music,safari=Safari,obsidian=Obsidian").split(",")
+    if "=" in p)}
 SHOTS = ROOT / "data" / "screenshots"
 TIMEOUT = 20
 
@@ -72,78 +72,116 @@ class ActionError(RuntimeError):
     pass
 
 
-# ---------------------------------------------------------------- Windows
-user32 = ctypes.windll.user32 if os.name == "nt" else None
-VK = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1, "stop": 0xB2,
-      "mute": 0xAD, "volume_down": 0xAE, "volume_up": 0xAF}
+# ---------------------------------------------------------------- this Mac
+# Built-in tools only (pmset, sysctl, vm_stat, osascript, open, screencapture): nothing to install.
+# AppleScript gets its values as `on run argv` arguments, never pasted into the script, so text can't inject.
+MEDIA_KEYS = ("play_pause", "next", "previous", "stop", "mute", "volume_up", "volume_down")
 
 
-class _Power(ctypes.Structure):
-    _fields_ = [("ACLineStatus", ctypes.c_byte), ("BatteryFlag", ctypes.c_byte),
-                ("BatteryLifePercent", ctypes.c_byte), ("SystemStatusFlag", ctypes.c_byte),
-                ("BatteryLifeTime", ctypes.c_ulong), ("BatteryFullLifeTime", ctypes.c_ulong)]
+def _run(cmd: list[str], timeout: int = TIMEOUT) -> str:
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    if p.returncode:
+        raise ActionError((p.stderr or p.stdout).strip()[-300:] or f"{cmd[0]} failed")
+    return p.stdout.strip()
 
 
-class _Mem(ctypes.Structure):
-    _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + \
-               [(n, ctypes.c_ulonglong) for n in ("total", "avail", "pt", "pa", "vt", "va", "ve")]
+def _osa(script: str, *args: str, timeout: int = TIMEOUT) -> str:
+    return _run(["osascript", "-e", script, *args], timeout)
 
 
-def win_info(_: dict) -> str:
-    p = _Power()
-    ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(p))
-    m = _Mem()
-    m.dwLength = ctypes.sizeof(m)
-    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
-    buf = ctypes.create_unicode_buffer(256)
-    user32.GetWindowTextW(user32.GetForegroundWindow(), buf, 256)
-    up = ctypes.windll.kernel32.GetTickCount64() // 1000
-    battery = "unknown" if p.BatteryLifePercent in (-1, 255) else f"{p.BatteryLifePercent & 0xFF}%"
-    return (f"Battery {battery}, {'charging' if p.ACLineStatus == 1 else 'on battery'}; "
-            f"memory {m.dwMemoryLoad}% used of {m.total / 2**30:.1f} GB; "
-            f"up {up // 3600} h {up % 3600 // 60} min; active window: {buf.value or '(none)'}")
+def _battery() -> tuple[str, bool]:
+    out = _run(["pmset", "-g", "batt"])
+    pct = re.search(r"(\d+)%", out)
+    charging = "AC Power" in out or re.search(r"; (charging|charged|finishing charge);", out) is not None
+    return (f"{pct[1]}%" if pct else "unknown (no battery)"), charging
 
 
-def win_media(a: dict) -> str:
+def _memory() -> tuple[int, float]:
+    total = int(_run(["sysctl", "-n", "hw.memsize"]))
+    vm = _run(["vm_stat"])
+    page = int(re.search(r"page size of (\d+)", vm)[1])
+    pages = lambda k: int(m[1]) if (m := re.search(rf"{k}:\s+(\d+)", vm)) else 0
+    # Activity Monitor's "memory used": app memory + wired + compressed
+    used = (pages("Anonymous pages") - pages("Pages purgeable") + pages("Pages wired down")
+            + pages("Pages occupied by compressor")) * page
+    return round(100 * used / total), total / 2**30
+
+
+def _front_app() -> str:
+    try:
+        return _osa('tell application "System Events" to get name of first application process '
+                    'whose frontmost is true', timeout=5) or "(none)"
+    except (ActionError, subprocess.TimeoutExpired):
+        return "(unknown: allow Automation for System Events)"
+
+
+def mac_info(_: dict) -> str:
+    battery, charging = _battery()
+    used, total = _memory()
+    boot = int(re.search(r"sec = (\d+)", _run(["sysctl", "-n", "kern.boottime"]))[1])
+    up = int(time.time()) - boot
+    return (f"Battery {battery}, {'charging' if charging else 'on battery'}; "
+            f"memory {used}% used of {total:.1f} GB; "
+            f"up {up // 3600} h {up % 3600 // 60} min; active window: {_front_app()}")
+
+
+# play/pause/next/previous/stop go to whichever player is running (Spotify first, then Music); the app is
+# found with pgrep first, so osascript never names an app that isn't installed (that opens a "Where is" dialog)
+PLAYERS = ("Spotify", "Music")
+PLAYER_CMD = {"play_pause": "playpause", "next": "next track", "previous": "previous track", "stop": "pause"}
+
+
+def mac_media(a: dict) -> str:
     key = str(a.get("key", ""))
-    if key not in VK:
-        raise ActionError(f"key must be one of {sorted(VK)}")
+    if key not in MEDIA_KEYS:
+        raise ActionError(f"key must be one of {sorted(MEDIA_KEYS)}")
     times = max(1, min(int(a.get("times") or 1), 25)) if key.startswith("volume") else 1
-    for _ in range(times):
-        user32.keybd_event(VK[key], 0, 0, 0)
-        user32.keybd_event(VK[key], 0, 2, 0)  # KEYEVENTF_KEYUP
-        time.sleep(0.03)
-    return f"Pressed {key}" + (f" x{times}" if times > 1 else "") + "."
+    if key == "mute":
+        muted = _osa("output muted of (get volume settings)") == "true"
+        _osa("on run argv\nset volume output muted (item 1 of argv is \"true\")\nend run", str(not muted).lower())
+        return "Unmuted." if muted else "Muted."
+    if key.startswith("volume"):
+        now = int(_osa("output volume of (get volume settings)") or 0)
+        new = max(0, min(100, now + (6 if key == "volume_up" else -6) * times))
+        _osa("on run argv\nset volume output volume (item 1 of argv as integer)\nend run", str(new))
+        return f"Volume {now}% -> {new}%."
+    player = next((p for p in PLAYERS if subprocess.run(["pgrep", "-xq", p]).returncode == 0), None)
+    if not player:
+        raise ActionError("no music player is running (Spotify or Music)")
+    _osa(f'tell application "{player}" to {PLAYER_CMD[key]}')  # both from fixed tables
+    return f"Sent {key} to {player}."
 
 
-def win_open(a: dict) -> str:
+def mac_open(a: dict) -> str:
     target = str(a.get("target", "")).strip()
     if re.match(r"^https?://", target, re.I):
         webbrowser.open(target)
         return f"Opened {target} in the browser."
-    app = WIN_APPS.get(target.lower())
+    # "Calculator", "calculator.app" and "the calculator" all mean the allow-listed name or app
+    want = re.sub(r"\.app$", "", re.sub(r"^(the|my)\s+", "", target.lower())).strip()
+    app = MAC_APPS.get(want) or next((v for v in MAC_APPS.values() if v.lower() == want), None)
     if not app:
-        raise ActionError(f"not an allowed app; allowed: {', '.join(sorted(WIN_APPS)) or 'none'}")
-    os.startfile(app)  # allow-listed target only, no arguments
+        raise ActionError(f"not an allowed app; allowed: {', '.join(sorted(MAC_APPS)) or 'none'}")
+    _run(["open", "-a", app])  # allow-listed app name only, no arguments
     return f"Opened {target}."
 
 
-def win_lock(_: dict) -> str:
-    if not user32.LockWorkStation():
-        raise ActionError("lock failed")
-    return "Workstation locked."
+def mac_lock(_: dict) -> str:
+    # sleeping the display locks the Mac when "require password after sleep" is on (the default)
+    _run(["pmset", "displaysleepnow"])
+    return "Mac locked."
 
 
-def win_screenshot(_: dict) -> str:
+def mac_screenshot(_: dict) -> str:
     SHOTS.mkdir(parents=True, exist_ok=True)
-    out = SHOTS / f"win-{time.strftime('%Y%m%d-%H%M%S')}.png"
-    ps = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
-          "$b=[System.Windows.Forms.SystemInformation]::VirtualScreen;"
-          "$i=New-Object System.Drawing.Bitmap $b.Width,$b.Height;"
-          "$g=[System.Drawing.Graphics]::FromImage($i);$g.CopyFromScreen($b.Left,$b.Top,0,0,$i.Size);"
-          f"$i.Save('{out}');")
-    subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-                   capture_output=True, timeout=TIMEOUT, check=True)
+    out = SHOTS / f"mac-{time.strftime('%Y%m%d-%H%M%S')}.png"
+    try:
+        _run(["screencapture", "-x", str(out)])
+    except ActionError:
+        out.unlink(missing_ok=True)
+    if not out.exists() or out.stat().st_size < 1000:
+        raise ActionError("no screenshot: allow Screen Recording for the terminal running the bridge "
+                          "(System Settings > Privacy & Security)")
     return f"Screenshot saved to {out.relative_to(ROOT)}."
 
 
@@ -615,8 +653,8 @@ def adb_watch(_: dict) -> list[dict]:
 
 
 # ---------- files: read-only, inside folders you list, nothing else ----------
-# DEVICE_FILES_ALLOW=notes=C:\Users\me\Documents\Notes;recipes=D:\Recipes  (name=folder, ";" between),
-# or * for every local drive (named by letter: c, d...). Paths may also be absolute (C:\Users\me\x.txt).
+# DEVICE_FILES_ALLOW=notes=~/Documents/Notes;recipes=/Volumes/Data/Recipes  (name=folder, ";" between),
+# or * for your home folder ("home"). Paths may also be absolute (/Users/me/x.txt or ~/x.txt).
 # Empty = the file tools find nothing. There is no write, move or delete here, whatever is listed.
 
 
@@ -624,11 +662,10 @@ def _file_roots(spec: str) -> dict[str, Path]:
     roots = {}
     for part in (p.strip() for p in spec.split(";") if p.strip()):
         if part == "*":
-            roots |= {d.lower(): Path(f"{d}:\\") for d in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-                      if ctypes.windll.kernel32.GetDriveTypeW(f"{d}:\\") == 3}  # 3 = a fixed (local) disk
+            roots["home"] = Path.home().resolve()
         elif "=" in part:
             k, v = part.split("=", 1)
-            roots[k.strip().lower()] = Path(v.strip()).resolve()
+            roots[k.strip().lower()] = Path(v.strip()).expanduser().resolve()
     return roots
 
 
@@ -645,28 +682,30 @@ SECRET = re.compile(r"(^\.env|\.pem$|\.key$|\.pfx$|\.p12$|id_rsa|id_ed25519|id_e
 MAX_FILE_BYTES = 200_000
 # folder names people (and small models) say, under this user's profile; still only readable if a shared
 # folder (or a shared drive) holds them
-KNOWN_FOLDERS = {n.lower(): n for n in ("Downloads", "Documents", "Desktop", "Pictures", "Music", "Videos")}
+KNOWN_FOLDERS = {n.lower(): n for n in ("Downloads", "Documents", "Desktop", "Pictures", "Music", "Movies")}
 
 
 def _in_roots(rel: str) -> tuple[str, Path]:
-    """'notes/sub/file.md' or 'C:\\Users\\me\\file.md' -> (root name, absolute path), refusing anything
+    """'notes/sub/file.md', '/Users/me/file.md' or '~/file.md' -> (root name, absolute path), refusing anything
     outside the listed folders and anything that looks like a credential."""
     if not FILE_ROOTS:
         raise ActionError("no folders are shared with JARVIS (DEVICE_FILES_ALLOW is empty)")
     rel = rel.strip().strip('"')
-    head, _, tail = rel.replace("\\", "/").strip("/ ").partition("/")
+    if re.match(r"(?i)^(home|~)(/|$)", rel) and "home" not in FILE_ROOTS:  # "home/Downloads", "~/downloads"
+        rel = rel.partition("/")[2]
+    head, _, tail = rel.strip("/ ").partition("/")
     if head.lower() in KNOWN_FOLDERS and head.lower() not in FILE_ROOTS:  # "Downloads" -> this user's Downloads
         rel = str(Path.home() / KNOWN_FOLDERS[head.lower()] / tail)
-    if re.match(r"^[A-Za-z]:([\\/]|$)", rel):  # an absolute path: find the shared folder holding it
-        path = Path(rel if len(rel) > 2 else rel + "\\").resolve()
+    if rel.startswith(("/", "~")):  # an absolute path: find the shared folder holding it
+        path = Path(rel).expanduser().resolve()
         name, root = next(((n, r) for n, r in sorted(FILE_ROOTS.items(), key=lambda kv: -len(str(kv[1])))
                            if path == r or r in path.parents), (None, None))
         if root is None:
             raise ActionError(f"{path} isn't in a shared folder. Shared: {', '.join(sorted(FILE_ROOTS))}")
     else:
-        rel = rel.replace("\\", "/").strip("/ ")
+        rel = rel.strip("/ ")
         name, _, rest = rel.partition("/")
-        root = FILE_ROOTS.get(name.lower().rstrip(":"))
+        root = FILE_ROOTS.get(name.lower())
         if root is None:
             raise ActionError(f"no shared folder called {name!r}. Shared: {', '.join(sorted(FILE_ROOTS))}")
         path = (root / rest).resolve()
@@ -704,10 +743,11 @@ def fs_read(a: dict) -> str:
 
 # ---------- PowerShell: look-only commands run freely, others after your approval, file changes never ----------
 # bridge/ps_classify.ps1 judges each command with PowerShell's own parser (aliases resolved): look-only
-# (Get-/Test-/Measure-... and a few tools like nvidia-smi), changes (Stop-Process, Start-Process...), or
+# (Get-/Test-/Measure-... and look-only macOS tools like df, ps, sw_vers), changes (Stop-Process, kill...), or
 # blocked (writes, moves or deletes files, nested shells, iex, encoded commands). The hub asks you before
-# win_ps_run; this check runs again here, so a blocked command never runs whatever the hub decided.
-PWSH = shutil.which("pwsh") or shutil.which("powershell") or "powershell"
+# ps_run; this check runs again here, so a blocked command never runs whatever the hub decided.
+# PowerShell 7 for macOS: PWSH_PATH in .env, else pwsh on PATH, else ~/.local/bin/pwsh (the no-sudo install).
+PWSH = CFG.get("PWSH_PATH") or shutil.which("pwsh") or str(Path.home() / ".local" / "bin" / "pwsh")
 PS_CLASSIFY = base64.b64encode((Path(__file__).with_name("ps_classify.ps1")).read_text(encoding="utf-8")
                                .encode("utf-16-le")).decode()
 PS_TIMEOUT = int(CFG.get("POWERSHELL_TIMEOUT_S", "60") or 60)
@@ -716,7 +756,7 @@ PS_TIMEOUT = int(CFG.get("POWERSHELL_TIMEOUT_S", "60") or 60)
 def _ps(args: list[str], timeout: int, env: dict | None = None) -> str:
     p = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", *args], capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
-                       env={**os.environ, **(env or {})}, cwd=Path.home(), creationflags=0x08000000)  # no window
+                       env={**os.environ, **(env or {})}, cwd=Path.home())
     return (p.stdout + (p.stderr if p.returncode else "")).strip()
 
 
@@ -750,7 +790,7 @@ def _ps_exec(cmd: str) -> str:
     return (out[:4000] + ("\n(… cut)" if len(out) > 4000 else "")) or "(no output)"
 
 
-def win_ps_read(a: dict) -> str:
+def ps_read(a: dict) -> str:
     cmd = str(a.get("command", ""))
     v = _ps_check(cmd)
     if not v.get("read"):
@@ -759,40 +799,25 @@ def win_ps_read(a: dict) -> str:
     return _ps_exec(cmd)
 
 
-def win_ps_run(a: dict) -> str:
+def ps_run(a: dict) -> str:
     cmd = str(a.get("command", ""))
     _ps_check(cmd)
     return _ps_exec(cmd)
 
 
-# ---------- notifications on this laptop and the phone ----------
-# A Windows toast through the built-in WinRT API (Windows PowerShell 5.1; nothing to install). Title and text
-# travel as environment variables, never inside the script, so they can't inject PowerShell.
-TOAST = base64.b64encode(r"""
-[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
-$e = { param($s) [System.Security.SecurityElement]::Escape([string]$s) }
-$launch = if ($env:JARVIS_TOAST_URL) { " activationType=`"protocol`" launch=`"$(& $e $env:JARVIS_TOAST_URL)`"" } else { '' }
-$xml = "<toast$launch><visual><binding template=`"ToastGeneric`"><text>$(& $e $env:JARVIS_TOAST_TITLE)</text>" +
-       "<text>$(& $e $env:JARVIS_TOAST_TEXT)</text></binding></visual></toast>"
-$doc = New-Object Windows.Data.Xml.Dom.XmlDocument; $doc.LoadXml($xml)
-$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show(
-  [Windows.UI.Notifications.ToastNotification]::new($doc))
-""".encode("utf-16-le")).decode()
+# ---------- notifications on this Mac and the phone ----------
+# A macOS notification through osascript (nothing to install). Title and text travel as `on run argv`
+# arguments, never inside the script, so they can't inject AppleScript. It shows as from "Script Editor";
+# allow its notifications once in System Settings > Notifications if nothing appears.
+NOTIFY = """on run argv
+  display notification (item 2 of argv) with title (item 1 of argv)
+end run"""
 
 
-def win_notify(a: dict) -> str:
+def mac_notify(a: dict) -> str:
     title, text = str(a.get("title") or "JARVIS")[:120], str(a.get("text") or "")[:400]
-    url = str(a.get("url") or "")
-    url = url if re.match(r"^https://[^\s\"<>]+$", url) else ""
-    p = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", TOAST],
-                       capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL,
-                       env={**os.environ, "JARVIS_TOAST_TITLE": title, "JARVIS_TOAST_TEXT": text,
-                            "JARVIS_TOAST_URL": url}, creationflags=0x08000000)
-    if p.returncode:
-        raise ActionError(f"the toast failed: {(p.stderr or p.stdout).strip()[-200:]}")
-    return "Shown on this laptop."
+    _osa(NOTIFY, title, text)
+    return "Shown on this Mac."
 
 
 def adb_notify(a: dict) -> str:
@@ -812,7 +837,7 @@ def adb_notify(a: dict) -> str:
 WATCH_FILE = ROOT / "config" / "watchers.json"
 WATCH_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
 WATCH_EVERY = re.compile(r"^(\d+)\s*([mh])$", re.I)
-WATCH_TARGETS = {"windows", "android", "hud", "voice"}
+WATCH_TARGETS = {"mac", "android", "hud", "voice"}
 # JARVIS's own keys never reach a watcher command
 NOT_FOR_WATCHERS = re.compile(r"(HUB_TOKEN|BRIDGE_TOKEN|HA_TOKEN|ANTHROPIC|LLM_API_KEY)", re.I)
 _watch_lock = threading.Lock()
@@ -836,9 +861,7 @@ def _watch_check(w: dict) -> dict:
     m = WATCH_EVERY.match(str(w.get("every", "")).strip())
     if not m or not 1 <= int(m[1]) * (1 if m[2].lower() == "m" else 60) <= 24 * 60:
         raise ActionError("every: like 5m or 2h, between 1 minute and 24 hours")
-    shell = str(w.get("shell") or "pwsh")
-    if shell not in ("pwsh", "powershell"):
-        raise ActionError("shell: pwsh (PowerShell 7) or powershell (Windows PowerShell 5.1)")
+    shell = "pwsh"  # PowerShell 7, the only shell the look-only check understands
     command = str(w.get("command", "")).strip()
     if not command or len(command) > 4000:
         raise ActionError("command: 1-4000 characters")
@@ -846,7 +869,8 @@ def _watch_check(w: dict) -> dict:
     for e in env:
         if not re.match(r"^[A-Z][A-Z0-9_]{1,60}$", e) or NOT_FOR_WATCHERS.search(e):
             raise ActionError(f"env: {e!r} can't be passed to a watcher")
-    notify = [t for t in (w.get("notify") or []) if t in WATCH_TARGETS]
+    notify = [("mac" if t == "windows" else t) for t in (w.get("notify") or [])]  # "windows": older watchers
+    notify = [t for t in notify if t in WATCH_TARGETS]
     verdict = _ps_classify(command)  # raises for blocked commands
     return {"name": name, "enabled": bool(w.get("enabled", True)), "every": f"{m[1]}{m[2].lower()}",
             "shell": shell, "command": command, "key": str(w.get("key") or "id").strip(),
@@ -866,16 +890,14 @@ def _fill(template: str, item: dict) -> str:
 
 
 def _watch_exec(w: dict) -> dict:
-    exe = PWSH if w["shell"] == "pwsh" else "powershell.exe"
     env = {e: CFG.get(e, os.environ.get(e, "")) for e in w["env"]}
     script = f"& {{\n{w['command']}\n}} | ConvertTo-Json -Depth 4 -Compress"
     if re.search(r"ConvertTo-Json|--json|-o json|--output json", w["command"], re.I):
         script = w["command"]  # it already prints JSON
-    p = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-EncodedCommand",
+    p = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-EncodedCommand",
                         base64.b64encode(script.encode("utf-16-le")).decode()],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=PS_TIMEOUT,
-                       stdin=subprocess.DEVNULL, env={**os.environ, **env}, cwd=Path.home(),
-                       creationflags=0x08000000)
+                       stdin=subprocess.DEVNULL, env={**os.environ, **env}, cwd=Path.home())
     out = p.stdout.strip()
     if p.returncode and not out:
         raise ActionError(f"the command failed: {(p.stderr or '').strip()[-300:]}")
@@ -935,9 +957,9 @@ def watch_delete(a: dict) -> str:
 
 
 ACTIONS = {f.__name__: f for f in (
-    fs_list, fs_read, win_ps_read, win_ps_run, win_notify, adb_notify,
+    fs_list, fs_read, ps_read, ps_run, mac_notify, adb_notify,
     watch_list, watch_run, watch_test, watch_save, watch_delete,
-    win_info, win_media, win_open, win_lock, win_screenshot,
+    mac_info, mac_media, mac_open, mac_lock, mac_screenshot,
     adb_devices, adb_info, adb_screenshot, adb_open_app, adb_key, adb_tap, adb_type,
     adb_shell, adb_install, adb_uninstall, adb_connect,
     adb_pair_start, adb_pair_status, adb_list, adb_allow, adb_disconnect,
@@ -966,7 +988,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorised():
             return self._send(401, {"detail": "unauthorised"})
         self._send(200, {"status": "ok", "actions": sorted(ACTIONS), "adb_allowed": len(ADB_ALLOW),
-                         "win_apps": sorted(WIN_APPS)})
+                         "mac_apps": sorted(MAC_APPS)})
 
     def do_POST(self) -> None:
         if self.path != "/v1/act":
@@ -1007,7 +1029,7 @@ def main() -> None:
         raise SystemExit("set DEVICE_BRIDGE_TOKEN in .env first")
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     log.info("device bridge on 127.0.0.1:%d; adb=%s; %d allowed Android serial(s); apps: %s",
-             PORT, ADB, len(ADB_ALLOW), ", ".join(sorted(WIN_APPS)))
+             PORT, ADB, len(ADB_ALLOW), ", ".join(sorted(MAC_APPS)))
     server.serve_forever()
 
 

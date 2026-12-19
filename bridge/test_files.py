@@ -26,7 +26,23 @@ def test_reads_inside_the_shared_folder(shared):
 
 
 @pytest.mark.parametrize("path", ["notes/../outside.txt", "notes/passwords.txt", "notes/.env", "docs/x.txt",
-                                  "C:/Windows/win.ini"])
+                                  "/etc/passwd"])
 def test_refuses_everything_else(shared, path):
     with pytest.raises(b.ActionError):
         b.fs_read({"path": path})
+
+
+def test_absolute_and_home_paths_resolve_inside_shared(shared):
+    assert b.fs_read({"path": str(shared / "packing.md")}).startswith("- passport")
+    with pytest.raises(b.ActionError):
+        b.fs_read({"path": "~/.ssh/id_rsa"})
+
+
+def test_home_prefixed_known_folders_map_to_shared(tmp_path, monkeypatch):
+    home = tmp_path / "me"
+    (home / "Downloads").mkdir(parents=True)
+    (home / "Downloads" / "a.txt").write_text("hi", encoding="utf-8")
+    monkeypatch.setattr(b.Path, "home", classmethod(lambda cls: home))
+    monkeypatch.setattr(b, "FILE_ROOTS", {"downloads": (home / "Downloads").resolve()})
+    for p in ("home/Downloads", "~/downloads", "Downloads", "downloads"):
+        assert "a.txt" in b.fs_list({"path": p})

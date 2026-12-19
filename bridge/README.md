@@ -47,19 +47,31 @@ bridge stopped, `ask_expert` just reports that it isn't reachable.
 - Free opencode models have a usage quota; when it's used up the bridge returns
   "Free usage limit reached" quickly instead of hanging.
 - Claude Code calls count against your Claude plan limits.
-- The PowerShell script variant was blocked by this laptop's security policy, so use the `uv run` line.
 
-# Device bridge (this laptop + Android over ADB)
+# Device bridge (this Mac + Android over ADB)
 
-`device_bridge.py` gives the hub the `win_*` and `adb_*` tools. Same pattern as the expert bridge:
-host-only (127.0.0.1:8791), bearer token, standard library only.
+`device_bridge.py` gives the hub the `mac_*`, `ps_*`, `fs_*` and `adb_*` tools. Same pattern as the expert
+bridge: host-only (127.0.0.1:8791), bearer token, standard library only (Python 3.10+).
 
 ```
-uv run --no-project python bridge/device_bridge.py
+python3 bridge/device_bridge.py
 ```
 
-Settings in `.env`: `DEVICE_BRIDGE_TOKEN`, `ADB_PATH` (portable platform-tools is fine),
-`DEVICE_ADB_ALLOW` (hardware serials JARVIS may touch), `DEVICE_WIN_APPS` (`name=target` apps it may open).
+Needs: `adb` (`brew install android-platform-tools`) and PowerShell 7 for watchers and `powershell_read/run`
+(the osx-arm64 tarball unpacked anywhere, e.g. `~/.local/bin/pwsh`; no sudo).
+
+Settings in `.env`: `DEVICE_BRIDGE_TOKEN`, `ADB_PATH`, `DEVICE_ADB_ALLOW` (hardware serials JARVIS may touch),
+`DEVICE_MAC_APPS` (`name=App` apps it may open), `DEVICE_FILES_ALLOW` (folders it may read), `PWSH_PATH`.
+
+### macOS permissions (asked once, for the app that started the bridge: Terminal, iTerm, Claude...)
+
+| Feature | Permission |
+|---|---|
+| `laptop_screenshot` | Screen Recording |
+| active app in `laptop_status`, Spotify/Music control | Automation (System Events, Spotify, Music) |
+| `send_notification` to the Mac | Notifications for Script Editor (osascript posts as it) |
+| reading Documents, Desktop, Downloads | Files and Folders |
+| `lock_laptop` | none; locks via display sleep when "require password after sleep" is on |
 
 ## Pair a phone over Wi-Fi (Android 11+)
 
@@ -80,11 +92,14 @@ The connect port changes when wireless debugging restarts: re-run step 4 or ask 
 
 | Tools | Risk | Approval |
 |---|---|---|
-| `win_info`, `win_screenshot`, `adb_devices`, `adb_info`, `adb_screenshot` | read | no |
-| `win_media`, `win_open`, `win_lock`, `adb_open_app`, `adb_key`, `adb_connect` | write | no (audited) |
+| `mac_info`, `mac_screenshot`, `fs_list`, `fs_read`, `ps_read`, `adb_devices`, `adb_info`, `adb_screenshot` | read | no |
+| `mac_media`, `mac_open`, `mac_lock`, `mac_notify`, `adb_open_app`, `adb_key`, `adb_connect` | write | no (audited) |
+| `ps_run` | destructive | yes, each time |
 | `adb_tap`, `adb_type`, `adb_shell`, `adb_install`, `adb_uninstall` | destructive | yes, each time |
 
-No Windows shell passthrough; apps open only from `DEVICE_WIN_APPS`; APKs install only from `data/apk/`.
+No shell passthrough on the Mac; apps open only from `DEVICE_MAC_APPS`; APKs install only from `data/apk/`.
+`ps_classify.ps1` refuses commands that write, move or delete files (Remove-Item, rm, cp, mv, find -delete...),
+nested shells and interpreters (bash, zsh, python, osascript), `security` (the keychain) and downloads.
 Screenshots land in `data/screenshots/` (git-ignored).
 
 ## Pair with a QR code (easier, several phones)
