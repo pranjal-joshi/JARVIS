@@ -19,6 +19,7 @@ import re
 from jarvis_hub.approval.gate import Risk
 from jarvis_hub.automation.skills import NS, SkillEngine
 from jarvis_hub.devices.tools import bridge_call
+from jarvis_hub.guard.validate import actionable
 from jarvis_hub.kb.graph import ObsidianVault, frontmatter
 from jarvis_hub.mcp.registry import Tool, ToolCtx, ToolRegistry
 
@@ -34,18 +35,18 @@ def register_phone_routine_tools(reg: ToolRegistry, engine: SkillEngine, graph: 
 
     async def start(args: dict, ctx: ToolCtx) -> str:
         ok, out = await bridge_call(s, "adb_record_start", {"device": args.get("device") or ""}, timeout=30)
-        return str(out) if ok else f"ERROR: {out}"
+        return str(out) if ok else actionable(f"ERROR: {out}")
 
     async def stop(args: dict, ctx: ToolCtx) -> str:
         name = re.sub(r"[^\w' &-]", "", str(args.get("name") or "")).strip()[:60]
         if len(name) < 2:
-            return "ERROR: give the routine a short name, e.g. Frameo kiosk"
+            return "ERROR: Call phone_record_stop again with a short routine name, e.g. Frameo kiosk."
         page = NS + name
         if graph.page(page) is not None:
-            return f"ERROR: there's already a skill called {name!r}; pick another name"
+            return f"ERROR: a skill called {name!r} already exists. Pick another name."
         ok, out = await bridge_call(s, "adb_record_stop", {}, timeout=30)
         if not ok:
-            return f"ERROR: {out}"
+            return actionable(f"ERROR: {out}")
         steps = [x for x in (out or {}).get("steps") or [] if isinstance(x, str)]
         if not any(x.startswith(("tap", "swipe", "key")) for x in steps):
             return "I didn't see any taps or swipes on the phone, sir, so there's nothing to save."
@@ -61,12 +62,13 @@ def register_phone_routine_tools(reg: ToolRegistry, engine: SkillEngine, graph: 
         skill = next((x for x in engine.skills() if x["name"].lower() in (want, NS + want)), None)
         page = graph.page(skill["name"]) if skill else None
         if not page or page.properties.get("replay", "").lower() != "phone":
-            return f"ERROR: there's no recorded phone routine called {args.get('name')!r}"
+            return (f"ERROR: there's no recorded phone routine called {args.get('name')!r}. "
+                    "Call phone_record_start then phone_record_stop to record one.")
         if not engine.live(skill):
-            return "ERROR: that routine was changed outside JARVIS or is off; enable it in the HUD first"
+            return "ERROR: that routine was changed outside JARVIS or is off. Ask the user to enable it in the HUD first."
         ok, out = await bridge_call(s, "adb_replay", {"steps": routine_steps(page), "device": args.get("device") or ""},
                                     timeout=REPLAY_TIMEOUT_S)
-        return str(out) if ok else f"ERROR: {out}"
+        return str(out) if ok else actionable(f"ERROR: {out}")
 
     dev = {"device": {"type": "string", "description": "which phone, if several are connected"}}
     reg.add(Tool("phone_record_start", "builtin",

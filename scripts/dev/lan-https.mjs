@@ -1,16 +1,26 @@
 // HTTPS front for testing the HUD from a phone on the LAN (browsers only allow the mic on https).
-//   https://<this-pc-ip>:3443  ->  next dev on 127.0.0.1:3001, and /v1/events  ->  hub on 127.0.0.1:8700
-// Uses a self-signed certificate from .certs/ (see scripts/dev/README.md). Dev only; Ctrl+C stops it.
+//   https://<this-mac-ip>:3443  ->  local UI on 127.0.0.1:3000 (docker ui or host; override with UI_PORT),
+//   and /v1/events -> hub on 127.0.0.1:8700. Uses a self-signed certificate from .certs/ (see
+//   scripts/dev/README.md). Dev only; Ctrl+C stops it.
 import { readFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 
 const PORT = Number(process.env.LAN_HTTPS_PORT || 3443);
-const UI = { host: "127.0.0.1", port: Number(process.env.UI_PORT || 3001) };
+const UI = { host: "127.0.0.1", port: Number(process.env.UI_PORT || 3000) };
 const HUB = { host: "127.0.0.1", port: Number(process.env.HUB_PORT || 8700) };
 const certDir = new URL("../../.certs/", import.meta.url);
-const tls = { key: readFileSync(new URL("lan.key", certDir)), cert: readFileSync(new URL("lan.crt", certDir)) };
+let tls;
+try {
+  tls = { key: readFileSync(new URL("lan.key", certDir)), cert: readFileSync(new URL("lan.crt", certDir)) };
+} catch (e) {
+  if (e.code === "ENOENT") {
+    console.error("Missing .certs/lan.key or .certs/lan.crt. Run scripts/dev/make-cert.sh first.");
+    process.exit(1);
+  }
+  throw e;
+}
 
 // The UI proxy adds the web token to every call, so whoever reaches this port can approve actions:
 // only this PC and the addresses in LAN_ALLOW (comma-separated, e.g. your phone's IP) get through.

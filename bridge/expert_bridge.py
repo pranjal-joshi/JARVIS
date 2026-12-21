@@ -2,7 +2,7 @@
 installed on this machine (Claude Code, opencode), in answer-only mode.
 
 Runs on the host, bound to 127.0.0.1 (containers reach it as host.docker.internal).
-Standard library only:  uv run --no-project python bridge/expert_bridge.py
+Standard library only (Python 3.9+):  python3 -I bridge/expert_bridge.py
 
 Safety:
 - bearer token (EXPERT_BRIDGE_TOKEN from .env), constant-time compare;
@@ -11,11 +11,14 @@ Safety:
 - one call at a time, size limits, hard timeout; logs record metadata only, never the text.
 """
 
+from __future__ import annotations
+
 import hmac
 import json
 import logging
 import os
 import re
+import signal
 import shutil
 import subprocess
 import tempfile
@@ -81,6 +84,43 @@ def _exe(name: str) -> str:
     return path
 
 
+def _popen(cmd: list[str], **kwargs) -> subprocess.Popen:
+    """Start a child in its own process group on POSIX so cancelling takes every descendant down."""
+    if os.name == "posix":
+        kwargs.setdefault("start_new_session", True)
+    return subprocess.Popen(cmd, **kwargs)
+
+
+def _kill_tree(p: subprocess.Popen) -> None:
+    if os.name == "nt":  # claude starts node and tool processes: take the whole tree down
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+        return
+    try:
+        pgid = os.getpgid(p.pid)
+    except (ProcessLookupError, PermissionError):
+        pgid = None
+    if pgid is not None:
+        try:
+            os.killpg(pgid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            p.wait(timeout=1.0)
+        except subprocess.TimeoutExpired:
+            pass
+        # the leader can exit before its children: signal the whole group again, even after SIGTERM
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    else:
+        p.kill()
+    try:
+        p.wait(timeout=1.0)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def run_claude(prompt: str, model: str, effort: str = "") -> tuple[str, str]:
     cmd = [_exe("claude"), "-p", prompt, "--tools", "", "--strict-mcp-config", "--no-session-persistence",
            "--permission-mode", "dontAsk", "--output-format", "json", "--append-system-prompt", SYSTEM]
@@ -88,12 +128,17 @@ def run_claude(prompt: str, model: str, effort: str = "") -> tuple[str, str]:
         cmd += ["--model", model]
     if effort:  # low, medium, high, xhigh, max
         cmd += ["--effort", effort]
-    p = subprocess.run(cmd, cwd=SANDBOX, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", timeout=TIMEOUT)
+    p = _popen(cmd, cwd=SANDBOX, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+               encoding="utf-8", errors="replace")
     try:
-        out = json.loads(p.stdout)
+        stdout, stderr = p.communicate(timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        _kill_tree(p)
+        raise
+    try:
+        out = json.loads(stdout)
     except json.JSONDecodeError:
-        raise EngineError((p.stderr or p.stdout or "no output").strip()[-300:])
+        raise EngineError((stderr or stdout or "no output").strip()[-300:])
     if out.get("is_error"):
         raise EngineError(str(out.get("result") or "claude reported an error")[:300])
     used = next(iter(out.get("modelUsage") or {}), model or "default")
@@ -126,19 +171,19 @@ def run_opencode(prompt: str, model: str, effort: str = "") -> tuple[str, str]:
     # opencode never exits on a provider error (e.g. free quota used up) and, when piped, never prints
     # it either: it only lands in its log file. Watch that file from here on and fail fast.
     start = OPENCODE_LOG.stat().st_size if OPENCODE_LOG.exists() else 0
-    p = subprocess.Popen(cmd, cwd=SANDBOX, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
+    p = _popen(cmd, cwd=SANDBOX, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+               stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
     out_parts: list[str] = []
     reader = threading.Thread(target=lambda: out_parts.append(p.stdout.read()), daemon=True)
     reader.start()
     deadline = time.monotonic() + TIMEOUT
     while p.poll() is None:
         if time.monotonic() > deadline:
-            p.kill()
+            _kill_tree(p)
             raise EngineError("opencode timed out")
         err = _new_opencode_error(start)
         if err:
-            p.kill()
+            _kill_tree(p)
             raise EngineError(err[:300])
         time.sleep(0.5)
     reader.join(timeout=5)
@@ -228,13 +273,6 @@ def _public(j: dict, report: bool = False) -> dict:
     return out
 
 
-def _kill_tree(p: subprocess.Popen) -> None:
-    if os.name == "nt":  # claude starts node and tool processes: take the whole tree down
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
-    else:
-        p.kill()
-
-
 def _note(j: dict, ev: dict) -> None:
     """Keep the job's progress line and counters from one stream-json event."""
     kind = ev.get("type")
@@ -304,8 +342,8 @@ def _run_job(j: dict) -> None:
     j.update(state="running", started=time.time())
     _save_jobs()
     try:
-        p = subprocess.Popen(cmd, cwd=j["dir"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+        p = _popen(cmd, cwd=j["dir"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                   stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     except (OSError, EngineError) as e:
         j.update(state="failed", error=str(e)[:300], ended=time.time())
         _save_jobs()

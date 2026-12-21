@@ -15,7 +15,7 @@ HUD ──► hub (Docker) ──ask_expert──► [approval card: EXTERNAL] �
 From the repo root, in a terminal that stays open:
 
 ```bash
-uv run --no-project python -I bridge/expert_bridge.py
+python3 -I bridge/expert_bridge.py
 ```
 
 It needs `EXPERT_BRIDGE_TOKEN` in `.env` (bootstrap or a random string) and listens on
@@ -51,7 +51,7 @@ bridge stopped, `ask_expert` just reports that it isn't reachable.
 # Device bridge (this Mac + Android over ADB)
 
 `device_bridge.py` gives the hub the `mac_*`, `ps_*`, `fs_*` and `adb_*` tools. Same pattern as the expert
-bridge: host-only (127.0.0.1:8791), bearer token, standard library only (Python 3.10+).
+bridge: host-only (127.0.0.1:8791), bearer token, standard library only (Python 3.9+).
 
 ```
 python3 bridge/device_bridge.py
@@ -130,3 +130,26 @@ must match exactly one number, otherwise you get the matches to choose from.
 
 Some phones (Xiaomi/MIUI, some Samsung builds) block `content query` for SMS or the call log from
 adb; those tools then return the phone's error. Notifications still work there.
+
+# Keep the bridges running at login (macOS launchd)
+
+The bridges can be started automatically at login by per-user launchd agents, with `PATH` set for
+Homebrew, `~/.local/bin` (claude, pwsh), `~/.opencode/bin` and `~/.bun/bin`:
+
+```bash
+scripts/mac/launchd-bridges.sh install     # write ~/Library/LaunchAgents plists and start them
+scripts/mac/launchd-bridges.sh status      # launchd state and PIDs
+scripts/mac/launchd-bridges.sh logs        # tail ~/Library/Logs/JARVIS/*.log
+scripts/mac/launchd-bridges.sh restart     # after changing .env or bridge code
+scripts/mac/launchd-bridges.sh uninstall   # stop and remove the plists (logs stay)
+```
+
+`install` always starts the device bridge (it needs `DEVICE_BRIDGE_TOKEN`) and starts the expert
+bridge only when `EXPERT_BRIDGE_TOKEN` is set. `start`, `stop` and `restart` operate on the plists
+that exist. Logs go to `~/Library/Logs/JARVIS/com.jarvis.*.log`. A bridge started by launchd uses
+the Python found by `scripts/mac/launchd-bridges.sh`; set `JARVIS_PYTHON=/path/to/python3` to override.
+
+macOS privacy permissions are granted per app that starts the bridge. If launchd starts it, the
+permission prompt appears for `python3` or the bridge's terminal app; after granting a permission,
+restart the agent with `scripts/mac/launchd-bridges.sh restart`. If a permission is missing, the
+bridge returns a message naming the pane to open in System Settings > Privacy & Security.

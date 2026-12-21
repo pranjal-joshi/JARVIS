@@ -1,4 +1,4 @@
-"""Parsers for adb output, on sample text (run: cd hub && uv run pytest ../bridge)."""
+"""Parsers for adb output, on sample text (run: PYTHONPATH=bridge pytest bridge)."""
 
 import sys
 from pathlib import Path

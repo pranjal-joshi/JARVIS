@@ -516,8 +516,8 @@ async def _device_bridge(request: Request, action: str, args: dict | None = None
             r = await c.post(s.device_bridge_url.rstrip("/") + "/v1/act", json={"action": action, "args": args or {}},
                              headers={"Authorization": f"Bearer {token}"})
     except httpx.HTTPError as e:
-        raise HTTPException(502, f"device bridge not running on this PC ({type(e).__name__}). Start it with: "
-                                 "uv run --no-project python bridge/device_bridge.py") from e
+        raise HTTPException(502, f"device bridge not running on this Mac ({type(e).__name__}). Start it with: "
+                                 "python3 bridge/device_bridge.py") from e
     body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
     if r.status_code != 200:
         raise HTTPException(r.status_code, body.get("detail") or "device bridge error")
@@ -621,13 +621,13 @@ async def status(request: Request, _: Source = Depends(require_source)) -> dict:
 # ---------- what's running (the HUD's health strip) ----------
 # how to start each service again on the host (repo root), shown when it's down
 RESTART = {
-    "device bridge": "uv run --no-project python bridge/device_bridge.py",
-    "expert bridge": "uv run --no-project python -I bridge/expert_bridge.py",
+    "device bridge": "python3 bridge/device_bridge.py",
+    "expert bridge": "python3 -I bridge/expert_bridge.py",
     "vector search": "docker compose up -d qdrant",
     "speech": "docker compose up -d piper  (or voicestudio, whichever VOICE_ENGINE uses)",
     "hearing": "docker compose up -d whisper",
-    "LAN proxy": "$env:LAN_ALLOW = '<phone IP>'; $env:UI_PORT = '3000'; node scripts/dev/lan-https.mjs",
-    "LLM": "ollama serve  (or pick another model in the llm menu)",
+    "LAN proxy": "LAN_ALLOW='<phone IP>' UI_PORT=3000 node scripts/dev/lan-https.mjs",
+    "LLM": "open -a Ollama  (or pick another model in the llm menu)",
 }
 
 

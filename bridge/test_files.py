@@ -22,7 +22,7 @@ def test_reads_inside_the_shared_folder(shared):
     listing = b.fs_list({"path": "notes"})
     assert "packing.md" in listing and "trips/" in listing
     assert ".env" not in listing and "passwords" not in listing
-    assert b.fs_list({}) == "Shared folders: notes"
+    assert b.fs_list({}) == f"Shared folders: notes ({shared.resolve()})"
 
 
 @pytest.mark.parametrize("path", ["notes/../outside.txt", "notes/passwords.txt", "notes/.env", "docs/x.txt",

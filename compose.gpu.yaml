@@ -1,5 +1,6 @@
-# NVIDIA overlay for hosts with a usable GPU (homelab). Needs NVIDIA Container Toolkit.
-# The POC laptop's MX550 (2 GB) is not worth it; everything runs on CPU there.
+# NVIDIA overlay for Linux hosts with a usable GPU (homelab). Needs NVIDIA Container Toolkit,
+# and the optional bundled Ollama service: -f compose.yaml -f compose.ollama.yaml -f compose.gpu.yaml.
+# Not usable in Docker Desktop on macOS.
 x-gpu: &gpu
   deploy:
     resources:

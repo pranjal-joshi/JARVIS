@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Times a few hub chat requests (plain reply, KB lookup, tool call) against the configured LLM.
-# Usage: scripts/wsl/bench-llm.sh [runs]
+# Usage: scripts/mac/bench-llm.sh [runs]
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 set -a; source .env; set +a

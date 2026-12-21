@@ -27,7 +27,7 @@ class FakeBridge:
             body = json.loads(request.read())
             self.posts.append(body)
             j = {"id": "abcd1234", "skill": body["skill"], "goal": body["goal"], "target": body["target"],
-                 "state": "running", "dir": "C:\\jobs\\x", "created": 1.0, "started": 1.0, "steps": 0,
+                 "state": "running", "dir": "/Users/me/jobs/x", "created": 1.0, "started": 1.0, "steps": 0,
                  "last": "starting…", "budget_usd": 5.0, "timeout_s": 3600}
             self.jobs[j["id"]] = j
             return httpx.Response(200, json=j)
@@ -162,8 +162,8 @@ def test_document_project_writes_linked_kb_pages(monkeypatch, tmp_path):
     tool = reg.get("document_project")
     assert tool.risk is Risk.EXTERNAL and tool.final_answer
     assert "ERROR" in asyncio.run(tool.call({}, None))
-    asyncio.run(tool.call({"project": r"C:\code\My-App"}, None))
-    assert bridge.posts[-1]["target"] == r"C:\code\My-App" and "pages" in bridge.posts[-1]["goal"]
+    asyncio.run(tool.call({"project": "/Users/me/code/My-App"}, None))
+    assert bridge.posts[-1]["target"] == "/Users/me/code/My-App" and "pages" in bridge.posts[-1]["goal"]
     asyncio.run(jobs.poll())
     bridge.jobs["abcd1234"].update(state="done", ended=3.0, summary="Wrote 2 pages.", pages={
         "overview": "My App syncs photos.\n\n## Parts\n- See [[how-to-run]] and [[Nope]].",
@@ -178,7 +178,7 @@ def test_document_project_writes_linked_kb_pages(monkeypatch, tmp_path):
 
 
 def test_document_project_is_offered_when_asked():
-    for said in ("document the jarvis project", r"make kb pages for my project at C:\code\app",
+    for said in ("document the jarvis project", "make kb pages for my project at /Users/me/code/app",
                  "build a knowledge base for this repo", "write notes on the neuramesh codebase"):
         assert NAMED["document_project"].search(said), said
     for said in ("document this meeting", "open the project folder", "search my kb"):

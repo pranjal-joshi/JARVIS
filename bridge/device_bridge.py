@@ -2,7 +2,7 @@
 devices reached over LAN ADB (wireless debugging).
 
 Runs on the host, bound to 127.0.0.1 (containers reach it as host.docker.internal).
-Standard library only (Python 3.10+):  python3 bridge/device_bridge.py
+Standard library only (Python 3.9+):  python3 bridge/device_bridge.py
 
 Safety:
 - bearer token (DEVICE_BRIDGE_TOKEN from .env), constant-time compare;
@@ -12,6 +12,8 @@ Safety:
 - the hub decides which actions need approval (tap, type, install, uninstall, shell);
   this bridge only enforces the allow-lists; logs record the action name, never the arguments.
 """
+
+from __future__ import annotations
 
 import base64
 import difflib
@@ -86,7 +88,13 @@ def _run(cmd: list[str], timeout: int = TIMEOUT) -> str:
 
 
 def _osa(script: str, *args: str, timeout: int = TIMEOUT) -> str:
-    return _run(["osascript", "-e", script, *args], timeout)
+    try:
+        return _run(["osascript", "-e", script, *args], timeout)
+    except ActionError as e:
+        if "Not authorized" in str(e) or "-1743" in str(e):
+            raise ActionError("macOS blocked Automation access. Allow Automation for the terminal running the "
+                              "bridge in System Settings > Privacy & Security > Automation") from e
+        raise
 
 
 def _battery() -> tuple[str, bool]:
@@ -169,7 +177,7 @@ def mac_open(a: dict) -> str:
 def mac_lock(_: dict) -> str:
     # sleeping the display locks the Mac when "require password after sleep" is on (the default)
     _run(["pmset", "displaysleepnow"])
-    return "Mac locked."
+    return "Display asleep. The Mac locks if 'require password after sleep' is enabled."
 
 
 def mac_screenshot(_: dict) -> str:
@@ -817,7 +825,7 @@ end run"""
 def mac_notify(a: dict) -> str:
     title, text = str(a.get("title") or "JARVIS")[:120], str(a.get("text") or "")[:400]
     _osa(NOTIFY, title, text)
-    return "Shown on this Mac."
+    return "Notification sent on this Mac (allow Notifications for Script Editor if it doesn't appear)."
 
 
 def adb_notify(a: dict) -> str:
@@ -1015,6 +1023,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(504, {"detail": "the device took too long"})
         except FileNotFoundError:
             self._send(500, {"detail": f"adb not found at {ADB!r}; set ADB_PATH in .env"})
+        except PermissionError:
+            self._send(500, {"detail": "macOS denied access to that folder. Grant Files & Folders permission "
+                                      "to the terminal or app running the bridge (System Settings > Privacy & Security)"})
         except Exception:
             log.exception("action crashed")
             self._send(500, {"detail": "bridge error"})

@@ -10,6 +10,8 @@ Steps are one per line, as a skill page keeps them (skills/<name>.md, replay: ph
 Recording reads the touchscreen's raw events (`adb shell getevent -lt`) and scales them to screen pixels, so a
 routine replays on the phone it was recorded on, in the same orientation."""
 
+from __future__ import annotations
+
 import re
 import xml.etree.ElementTree as ET
 

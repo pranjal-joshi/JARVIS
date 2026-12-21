@@ -38,7 +38,7 @@ class Settings(BaseSettings):
 
     # "echo" runs without an LLM (tests, smoke checks); "tools" is the real agent.
     agent: str = "tools"
-    llm_base_url: str = "http://ollama:11434/v1"
+    llm_base_url: str = "http://host.docker.internal:11434/v1"
     llm_api_key: SecretStr = SecretStr("ollama")
     llm_model: str = "qwen3.5:4b"
     # models the HUD may switch between at runtime (comma list); llm_model is always included
@@ -98,7 +98,7 @@ class Settings(BaseSettings):
     kb_graph_name: str = ""  # defaults to the folder name
     kb_sync_interval_s: int = 300
     qdrant_url: str = "http://qdrant:6333"
-    embed_base_url: str = "http://ollama:11434/v1"
+    embed_base_url: str = "http://host.docker.internal:11434/v1"
     embed_model: str = "nomic-embed-text"
 
     whisper_uri: str = "tcp://whisper:10300"

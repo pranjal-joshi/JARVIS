@@ -221,7 +221,7 @@ def register_kb_tools(reg: ToolRegistry, graph: ObsidianVault, index: KBIndex) -
         """Quick capture: a line for jarvis/inbox, sorted into the memory pages by the nightly dream."""
         text = " ".join(str(args.get("text", "")).split())
         if not text:
-            return "ERROR: empty text"
+            return "ERROR: Call capture_note again with the text to remember."
         graph.write_jarvis_page("inbox", f"{text}\n  learned:: [[{_today_title(graph)}]]\n  via:: said by you")
         await index.sync()
         return f'Captured "{text}" in [[jarvis/inbox]].'
@@ -248,7 +248,7 @@ def register_kb_tools(reg: ToolRegistry, graph: ObsidianVault, index: KBIndex) -
             # "home/interior" resolved to the page the note is on; "search again" only looped (2026-11-14)
             others = [n for n in names if n.lower().startswith("jarvis/") and n.lower() != target.name.lower()
                       and not n.lower().startswith(("jarvis/dreams", "jarvis/inbox"))][:12]
-            return (f"ERROR: that note is already on [[{target.name}]]. To move it, call move_note again with a "
+            return (f"ERROR: that note is already on [[{target.name}]]. Call move_note again with a "
                     f"different to_page, one of the existing pages: {', '.join(others) or 'none'}.")
         if not found:
             return (f"ERROR: no note contains {match!r}. Call search_notes to find the exact words, then call "

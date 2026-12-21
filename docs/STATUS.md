@@ -1,5 +1,8 @@
 # Status: 2026-11-01 (overnight build)
 
+> Historical snapshot from the pre-macOS (Windows/WSL + 2 GB MX550) laptop. For the current macOS
+> setup see the quickstart in [README.md](../README.md); the NVIDIA overlays are optional Linux-only files.
+
 The prototype runs on this laptop: `docker compose --profile voice up -d` → http://localhost:3000.
 
 ## Done and verified
@@ -49,7 +52,7 @@ Verified on this machine (CPU only, qwen3.5:4b), not just written:
 - **Hugging Face downloads were flaky** on this network: the Piper voice first arrived truncated
   (16 of 63 MB) and had to be re-fetched. If a Wyoming container logs `INVALID_PROTOBUF`,
   delete the file in its volume and restart it.
-- Image tags are pinned, but digests aren't locked yet: run `scripts/wsl/pin-digests.sh`.
+- Image tags are pinned, but digests aren't locked yet: run `scripts/mac/pin-digests.sh`.
 - Your existing ha-docker stack uses unpinned `:rc` / `:latest` tags (outside this repo; just flagging).
 
 ## Next phases

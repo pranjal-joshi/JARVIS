@@ -359,10 +359,10 @@ def register_job_tools(reg: ToolRegistry, jobs: Jobs) -> bool:
     async def document_project(args: dict, ctx: ToolCtx) -> str:
         target = str(args.get("project") or args.get("path") or args.get("target") or "").strip().strip("\"'")
         if not target:
-            return "ERROR: say which project: a folder path, or its folder name"
+            return "ERROR: Call document_project again with the project's folder path or folder name."
         ok, j = await jobs.start("", PROJECT_GOAL, target)
         if not ok:
-            return f"ERROR: {j.get('detail')}"
+            return actionable(f"ERROR: {j.get('detail')}")
         return (f"I'm having Claude read {j.get('target') or target} and write knowledge-base pages for it. It takes a "
                 f"few minutes; I'll tell you when they're in your notes.")
 

@@ -126,3 +126,7 @@ def test_the_health_strip_says_what_is_down_and_how_to_start_it():
     assert rows["LLM"]["state"] == "up" and rows["speech"]["state"] == "up"
     assert rows["device bridge"]["state"] == "down" and "device_bridge.py" in rows["device bridge"]["restart"]
     assert rows["hearing"]["state"] == "down" and rows["LAN proxy"]["state"] != "down"  # optional: never a fault
+    assert rows["device bridge"]["restart"] == "python3 bridge/device_bridge.py"
+    assert rows["expert bridge"]["restart"] == "python3 -I bridge/expert_bridge.py"
+    assert rows["LAN proxy"]["restart"] == "LAN_ALLOW='<phone IP>' UI_PORT=3000 node scripts/dev/lan-https.mjs"
+    assert all("$env:" not in r.get("restart", "") and "uv run" not in r.get("restart", "") for r in rows.values())

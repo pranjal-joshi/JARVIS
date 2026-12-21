@@ -1,6 +1,6 @@
 # Testing phases 1–5
 
-Run from the repo root in WSL (or Git Bash). Load tokens first:
+Run from the repo root on macOS (zsh or bash). Load tokens first:
 
 ```bash
 set -a; source .env; set +a
@@ -10,7 +10,10 @@ H="Authorization: Bearer $HUB_TOKEN_WEB"
 ## Automated
 
 ```bash
-cd hub && uv run pytest -q        # ~205 tests: routing, harness, approvals, KB and search, skills, webhooks, voice
+# hub tests: ~320 tests covering routing, harness, approvals, KB and search, skills, webhooks, voice
+cd hub && uv run pytest -q
+# or without uv: python3.13 -m venv .venv && .venv/bin/pip install -e . pytest && .venv/bin/pytest -q
+PYTHONPATH=bridge pytest ../bridge -q      # bridge tests (from hub/.venv)
 
 # evals against the running hub, compared with the last run of the same model; --gate fails on regressions
 python scripts/eval/run_eval.py --no-post --gate --allow 2
@@ -23,7 +26,7 @@ python scripts/eval/run_eval.py --diff docs/testing/evals/OLD.json docs/testing/
 docker compose --profile voice ps                 # all Up; hub (healthy)
 curl -s localhost:8700/health                     # {"status":"ok",...}
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8700/v1/models   # 401 without a token
-scripts/wsl/doctor.sh
+scripts/mac/doctor.sh
 ```
 
 ## Phase 2: agent, approvals, audit

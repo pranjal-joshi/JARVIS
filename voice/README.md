@@ -38,9 +38,9 @@ neither is committed, and nothing is reachable from outside the machine.
 
 ### CPU performance
 
-On this laptop (i7-1260P, no usable GPU) VoiceStudio is slower than real time for long replies.
-The persona keeps voice replies to two sentences. If it is still too slow, set `TTS_ENGINE=piper`
-until the homelab GPU is available (`compose.gpu.yaml`).
+On Apple Silicon without a usable Docker GPU, VoiceStudio runs on CPU and can be slower than real time
+for long replies. The persona keeps voice replies to two sentences. If it is still too slow, set
+`TTS_ENGINE=piper` (or use `compose.gpu.yaml` on a Linux host with an NVIDIA GPU).
 
 ### Alternative
 

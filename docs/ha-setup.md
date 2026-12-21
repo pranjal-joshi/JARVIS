@@ -35,7 +35,7 @@ docker compose -f compose.yaml -f compose.ha.yaml --profile voice up -d
 6. Restart the hub and check it connected:
    ```bash
    docker compose -f compose.yaml -f compose.ha.yaml --profile voice up -d hub
-   scripts/wsl/doctor.sh      # look for: homeassistant: connected: N/M tools allowed
+   scripts/mac/doctor.sh      # look for: homeassistant: connected: N/M tools allowed
    ```
 7. Test in the HUD (http://localhost:3000): *"Turn on the desk lamp."* An approval card appears;
    press **Approve** and the lamp turns on. The action shows in the timeline and in `/v1/audit`.

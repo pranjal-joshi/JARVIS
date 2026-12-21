@@ -1,4 +1,4 @@
-"""Recording, replay steps and pop-ups, on sample adb output (run: cd hub && uv run pytest ../bridge)."""
+"""Recording, replay steps and pop-ups, on sample adb output (run: PYTHONPATH=bridge pytest bridge)."""
 
 import sys
 from pathlib import Path

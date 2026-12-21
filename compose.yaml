@@ -1,10 +1,10 @@
 # JARVIS — portable compose. No absolute host paths; data lives in named volumes.
-#   docker compose up -d                          # core: hub, qdrant, ollama, ui
+#   docker compose up -d                          # core: hub, qdrant, ui (uses host Ollama on macOS)
 #   docker compose --profile voice up -d          # + whisper, piper
 #   docker compose --profile voicestudio up -d    # + VoiceStudio (cloned voice) and its Wyoming bridge
 #   docker compose -f compose.yaml -f compose.ha.yaml ...   # let Home Assistant reach hub + Wyoming
-#   docker compose -f compose.yaml -f compose.gpu.yaml ...  # NVIDIA hosts only
-# Image tags are pinned; scripts/pin-digests.sh locks them to digests after pulling.
+#   docker compose -f compose.yaml -f compose.ollama.yaml ... # optional bundled Ollama CPU fallback
+# Image tags are pinned; scripts/mac/pin-digests.sh locks them to digests after pulling.
 
 x-hardened: &hardened
   restart: unless-stopped
@@ -46,18 +46,6 @@ services:
       TZ: ${TZ:-UTC}
     volumes: [qdrant-data:/qdrant/storage]
     ports: ["127.0.0.1:6333:6333"]
-    networks: [jarvis]
-
-  ollama:
-    # Upstream image runs as root; kept on the internal network, bound to loopback.
-    restart: unless-stopped
-    image: ollama/ollama:0.40.13
-    security_opt: ["no-new-privileges:true"]
-    environment:
-      TZ: ${TZ:-UTC}
-      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:--1}  # stay loaded: a cold load costs ~13 s on the MX550
-    volumes: [ollama-data:/root/.ollama]
-    ports: ["127.0.0.1:11434:11434"]
     networks: [jarvis]
 
   ui:
@@ -165,7 +153,6 @@ services:
 volumes:
   hub-data:
   qdrant-data:
-  ollama-data:
   whisper-data:
   piper-data:
   voicestudio-data:

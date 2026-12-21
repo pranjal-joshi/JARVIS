@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import datetime
+from pathlib import Path
 
 from jarvis_hub.agent.tool_agent import ToolAgent
 from jarvis_hub.approval.gate import ApprovalGate, Risk
@@ -40,16 +41,29 @@ rules:
   - {tool: open_on_laptop, args: {app: "^notepad$"}, action: allow}
 """)
     sms, web = tool("adb_sms_send", Risk.DESTRUCTIVE), tool("web_search", Risk.EXTERNAL)
-    win = Tool("mac_open", "devices", "", {}, Risk.DESTRUCTIVE, None)
+    mac = Tool("mac_open", "devices", "", {}, Risk.DESTRUCTIVE, None)
     assert pol.decide(sms, {}, Source.SATELLITE).action == "deny"
     assert pol.decide(sms, {}, Source.WEB).action == "ask"
     assert pol.decide(web, {}, Source.WEB, now=datetime(2026, 11, 2, 3)).action == "deny"
     assert pol.decide(web, {}, Source.WEB, now=datetime(2026, 11, 2, 12)).action == "ask"
-    assert pol.decide(win, {"app": "notepad"}, Source.WEB).action == "allow"  # by its model-facing name
-    assert pol.decide(win, {"app": "cmd"}, Source.WEB).action == "ask"
+    assert pol.decide(mac, {"app": "notepad"}, Source.WEB).action == "allow"  # by its model-facing name
+    assert pol.decide(mac, {"app": "cmd"}, Source.WEB).action == "ask"
     pol.grant("adb_sms_send", "web", 60)
     assert pol.decide(sms, {}, Source.WEB).rule == "grant"
     assert pol.decide(sms, {}, Source.PHONE).action == "ask"  # the grant was for the HUD only
+
+
+def test_policy_blocks_file_writes_through_current_powershell_tools():
+    policy = Path(__file__).resolve().parents[2] / "policy" / "policy.yaml"
+    pol = Policy(str(policy), frozenset({Risk.EXTERNAL, Risk.DESTRUCTIVE}), ":memory:")
+    read_tool = Tool("ps_read", "device", "", {}, Risk.READ, None)
+    run_tool = Tool("ps_run", "device", "", {}, Risk.DESTRUCTIVE, None)
+    for cmd in ("Remove-Item notes.txt", "rm notes.txt", "cp a b", "mv a b", "find . -delete", "echo x > y"):
+        for t in (read_tool, run_tool):
+            d = pol.decide(t, {"command": cmd}, Source.WEB)
+            assert d.action == "deny" and d.rule == "rule ps_*", (t.name, cmd, d)
+    assert pol.decide(read_tool, {"command": "Get-ChildItem ."}, Source.WEB).action == "allow"
+    assert pol.decide(run_tool, {"command": "Stop-Process 1"}, Source.WEB).action == "ask"
 
 
 def test_a_broken_file_keeps_the_previous_policy(tmp_path):

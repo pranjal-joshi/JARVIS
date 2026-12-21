@@ -31,8 +31,8 @@ rules:
   # Files: read_file / list_files are read-only by design (no tool writes, moves or deletes files).
   # PowerShell: the device bridge checks every command with PowerShell's parser and refuses file writes,
   # moves and deletes, nested shells and iex outright; this rule is a second, visible layer for the same.
-  - tool: win_ps_*
-    args: {command: '(?i)(\b(remove-item|rm|ri|del|erase|rd|rmdir|set-content|add-content|out-file|move-item|mv|copy-item|cp|rename-item|ren|new-item|ni|clear-content)\b|>)'}
+  - tool: ps_*
+    args: {command: '(?i)(\b(remove-item|rm|ri|del|erase|rd|rmdir|set-content|add-content|out-file|move-item|mv|copy-item|cp|rename-item|ren|new-item|ni|clear-content|truncate|tee|dd|ln|chmod|chown|mkdir|touch)\b|-delete|>)'}
     action: deny
     why: JARVIS may not write, move or delete files
   # look-only commands (powershell_read) run straight away; anything else (powershell_run) asks every time

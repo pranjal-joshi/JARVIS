@@ -5,6 +5,8 @@ sending SMS / WhatsApp messages and placing calls. No root and no app on the pho
 Pure helpers (parsers) are kept free of adb so they can be tested on sample output.
 """
 
+from __future__ import annotations
+
 import difflib
 import re
 import shlex

@@ -9,7 +9,7 @@ nothing is exposed to the internet.
              │  STT: whisper (Wyoming)   TTS: piper / tts-jarvis    │
              └───────────────┬──────────────────────────────────────┘
                              │ OpenAI-compatible /v1/chat/completions (token = source "satellite")
- browser HUD ──► ui (Next.js) ──► hub (FastAPI) ──► Ollama (qwen3.5:2b on GPU, nomic-embed-text)
+ browser HUD ──► ui (Next.js) ──► hub (FastAPI) ──► Ollama (qwen3.5:4b on host Metal, nomic-embed-text)
    mic/TTS        server proxy     │  agent loop ─► tool registry ─► MCP: Home Assistant
                                    │  approval gate (web/phone approve, never voice)
                                    │  audit log (SQLite)
@@ -29,13 +29,17 @@ nothing is exposed to the internet.
 
 See [docs/STATUS.md](docs/STATUS.md) for the detailed done/todo list.
 
-## Quick start (WSL2 or any Linux with Docker)
+## Quick start (macOS + Docker Desktop)
+
+Prerequisites: Docker Desktop, [Ollama for macOS](https://ollama.com/download/mac) (the app or CLI, running on the host so it uses Metal), and Python 3.9+ (the stock macOS `python3` is enough for the bridges).
 
 ```bash
-scripts/wsl/bootstrap.sh          # creates .env with fresh tokens (never overwrites)
+scripts/mac/bootstrap.sh          # creates .env with fresh tokens (never overwrites)
 docker compose up -d --build      # files + profiles come from COMPOSE_FILE / COMPOSE_PROFILES in .env
-scripts/wsl/pull-models.sh        # LLM + embedding model from .env (builds ollama/<name>.Modelfile names)
-scripts/wsl/doctor.sh             # checks GPU, ports, services, hub status
+scripts/mac/pull-models.sh        # LLM + embedding model into host Ollama (builds ollama/<name>.Modelfile names)
+scripts/mac/doctor.sh             # checks macOS prerequisites, host Ollama, ports, services, hub status
+# optional: keep the host bridges running at login
+scripts/mac/launchd-bridges.sh install
 ```
 
 Open http://localhost:3000. Type or press ◉ to talk (the browser asks for the mic).
@@ -45,7 +49,7 @@ Open http://localhost:3000. Type or press ◉ to talk (the browser asks for the 
 | UI | http://localhost:3000 | loopback only |
 | Hub | http://localhost:8700 | `/health`, `/v1/*` need a bearer token |
 | Qdrant | http://localhost:6333 | loopback only |
-| Ollama | http://localhost:11434 | loopback only |
+| Ollama | http://localhost:11434 | host app on macOS (Metal); optional container fallback below |
 | VoiceStudio | http://localhost:3900 | only with `--profile voicestudio` |
 | Wyoming | whisper:10300, piper:10200, tts-jarvis:10210 | no host ports; HA reaches them via `compose.ha.yaml` |
 
@@ -53,31 +57,35 @@ Open http://localhost:3000. Type or press ◉ to talk (the browser asks for the 
 
 | Command | Starts |
 |---|---|
-| `docker compose up -d` | hub, qdrant, ollama, ui |
+| `docker compose up -d` | hub, qdrant, ui (uses host Ollama via `host.docker.internal:11434`) |
+| `-f compose.yaml -f compose.ollama.yaml` | + bundled Ollama CPU fallback (set `LLM_BASE_URL`/`EMBED_BASE_URL` to `http://ollama:11434/v1`) |
 | `--profile voice` | + whisper, piper |
 | `--profile voicestudio` | + VoiceStudio and its Wyoming bridge (cloned voice) |
 | `-f compose.yaml -f compose.ha.yaml` | joins the existing `ha_network` so HA can reach hub + Wyoming |
-| `-f compose.yaml -f compose.gpu.yaml` | NVIDIA hosts with a real GPU (homelab): Ollama, Whisper, VoiceStudio on GPU |
-| `-f compose.yaml -f compose.gpu-llm.yaml` | small GPU (this laptop's 2 GB MX550): only Ollama on GPU; set as the default here via `COMPOSE_FILE` in `.env` |
 
-### Models on this laptop
+### Models
 
-`LLM_MODEL=jarvis-2b-gpu` is qwen3.5:2b (4-bit) with every layer forced onto the GPU
-([ollama/jarvis-2b-gpu.Modelfile](ollama/jarvis-2b-gpu.Modelfile)); Ollama's auto-fit would otherwise leave it on CPU.
-It uses ~1.4 of the ~1.5 GB free, so STT, TTS and embeddings (`jarvis-embed-cpu`) stay on CPU.
-Measured: 2–4 s per reply with tool lookups, against 11–57 s for qwen3.5:4b on CPU. The 2b model is
-weaker at tool judgement; the hub catches replies that fake a tool call as text and never reports them as done.
+The default is `qwen3.5:4b` + `nomic-embed-text` in host Ollama. `scripts/mac/pull-models.sh` pulls
+the models named in `.env`; a model with an `ollama/<name>.Modelfile` is created from that file.
+Switch models with `LLM_MODEL` (and extras in `LLM_MODELS`) or the HUD model picker. The NVIDIA
+overlays (`compose.gpu*.yaml`) are optional Linux-only files and do not apply to macOS Docker Desktop.
 
 **Wit dial.** JARVIS's humour has three levels: 0 plain, 1 dry (the default), 2 playful. Say "be more serious",
 "dial the humour up", "wit to zero for an hour" or "no jokes in here" (that room's satellite only); it runs by
 code, without the model, and never asks. `JARVIS_WIT` sets the starting level, `JARVIS_ADDRESS` the "sir", and
-`GET/POST/DELETE /v1/wit` reads and sets it from the HUD. The 2b model is dependable at 0; 2 is best effort.
+`GET/POST/DELETE /v1/wit` reads and sets it from the HUD. Small models are dependable at 0; 2 is best effort.
 
 ## Expert uplink (optional)
 
 For hard questions JARVIS can consult Claude Code or opencode on this machine (`ask_expert`).
-Run `uv run --no-project python -I bridge/expert_bridge.py` on the host; each question needs your
+Run `python3 -I bridge/expert_bridge.py` on the host; each question needs your
 approval in the HUD and the expert runs answer-only, with no tools. See [bridge/README.md](bridge/README.md).
+
+Device tools (Mac laptop + Android over ADB) use the device bridge: `python3 bridge/device_bridge.py`.
+Both bridges run with the stock macOS Python 3.9+ and no extra packages; macOS asks for Automation,
+Screen Recording, Files & Folders and notification permissions on first use. See the permission table
+in [bridge/README.md](bridge/README.md). To start them at login with launchd, run
+`scripts/mac/launchd-bridges.sh install`.
 
 ## Security model
 
@@ -128,7 +136,7 @@ mcp/        servers.yaml allow-lists
 voice/      VoiceStudio profile notes, reference clip folder (git-ignored)
 esphome/    satellite YAML (Phase 7)
 audio/      Music Assistant + Sendspin (Phase 7)
-scripts/    wsl/ helper scripts
+scripts/    mac/ host scripts and dev/LAN helpers
 docs/       HA setup, status, decisions, test guides
 ```
 
@@ -136,5 +144,7 @@ docs/       HA setup, status, decisions, test guides
 
 ```bash
 cd hub && uv sync && uv run pytest        # hub tests (no Docker needed)
+# without uv:
+python3.13 -m venv .venv && .venv/bin/pip install -e . pytest && .venv/bin/pytest -q
 cd ui && npm ci && npm run dev            # HUD against a hub on :8700 (set HUB_TOKEN_WEB)
 ```
