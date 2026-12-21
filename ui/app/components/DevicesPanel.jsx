@@ -108,7 +108,7 @@ export default function DevicesPanel({ onCount, version }) {
             <>
               <div className="dev-qr" dangerouslySetInnerHTML={{ __html: job.svg }} />
               <ol>
-                <li>Phone and this laptop on the same Wi-Fi.</li>
+                <li>Phone and this Mac on the same Wi-Fi.</li>
                 <li>Phone: Developer options → <b>Wireless debugging</b> → <b>Pair device with QR code</b>.</li>
                 <li>Scan this code.</li>
               </ol>

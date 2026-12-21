@@ -12,9 +12,17 @@ const api = (path, init) => fetch(`/api/hub/${path}`, { cache: "no-store", ...in
 const post = (path, body, method = "POST") => api(path, {
   method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
 });
-const TARGETS = [["mac", "laptop"], ["android", "phone"], ["hud", "HUD"], ["voice", "voice"]];
-const BLANK = { name: "", description: "", every: "5m", shell: "pwsh", command: "", key: "id", title: "", text: "",
+const TARGETS = [["mac", "Mac"], ["android", "phone"], ["hud", "HUD"], ["voice", "voice"]];
+const TARGET_ALIASES = { laptop: "mac", windows: "mac" };
+const normalizeTargets = (list) => [...new Set((list || [])
+  .map((t) => TARGET_ALIASES[t] || t)
+  .filter((t) => TARGETS.some(([id]) => id === t)))];
+const BLANK = { name: "", description: "", every: "5m", command: "", key: "id", title: "", text: "",
   url: "", notify: ["mac", "hud"], env: [], enabled: true };
+const editForm = (form, extra = {}) => {
+  const merged = { ...BLANK, ...form, ...extra };
+  return { ...merged, notify: normalizeTargets(merged.notify ?? BLANK.notify) };
+};
 const why = async (r) => { try { return (await r.json()).detail || r.statusText; } catch { return r.statusText; } };
 
 export default function WatchPanel({ data, onChange }) {
@@ -46,8 +54,8 @@ export default function WatchPanel({ data, onChange }) {
     const d = await r.json();
     if (d.question) { setQa([...answers, { question: d.question, answer: "" }]); return; }
     setQa(answers);
-    const notify = edit?.form?.notify?.length ? edit.form.notify : undefined; // keep your choice of targets
-    setEdit((e) => ({ form: { ...BLANK, ...d.draft, ...(notify ? { notify } : {}) }, replaces: e?.replaces || "",
+    const notify = edit?.form?.notify?.length ? normalizeTargets(edit.form.notify) : undefined; // keep your choice of targets
+    setEdit((e) => ({ form: editForm(d.draft, notify ? { notify } : {}), replaces: e?.replaces || "",
       details: e?.details || false }));
     setTest(d.test || null); setTrust(false);
     setMsg(d.test_error ? `It didn't pass its test: ${d.test_error}. Say what to change, or edit the details.`
@@ -71,10 +79,13 @@ export default function WatchPanel({ data, onChange }) {
   });
   const notifyTest = (to) => act(`n-${to}`, async () => {
     const r = await post("notify/test", { title: "JARVIS", text: "Test notification, sir.", to: [to] });
+    if (!r.ok) throw new Error(await why(r));
     const d = await r.json();
     setMsg(`${to}: ${d[to] || "?"}`);
   });
-  const toggleTarget = (t, on) => set({ notify: on ? [...edit.form.notify, t] : edit.form.notify.filter((x) => x !== t) });
+  const toggleTarget = (t, on) => set({
+    notify: normalizeTargets(on ? [...edit.form.notify, t] : edit.form.notify.filter((x) => x !== t)),
+  });
   const creating = edit && !edit.form.command; // nothing drafted yet
 
   return (
@@ -86,6 +97,7 @@ export default function WatchPanel({ data, onChange }) {
         ))}
       </div>
       {msg && <p className="watch-msg">{msg}</p>}
+      {data?.error && <p className="mon-error">bridge: {data.error}</p>}
 
       {!edit && (
         <>
@@ -108,7 +120,7 @@ export default function WatchPanel({ data, onChange }) {
                       onChange?.();
                     })}>run</button>
                   <button type="button" className="gate" disabled={!!busy}
-                    onClick={() => { reset(); setEdit({ form: { ...BLANK, ...w }, replaces: w.name, details: false }); }}>change</button>
+                    onClick={() => { reset(); setEdit({ form: editForm(w), replaces: w.name, details: false }); }}>change</button>
                   <button type="button" className="gate deny" disabled={!!busy}
                     onClick={() => confirm(`Delete the watcher "${w.name}"?`) && act("del", async () => {
                       const r = await post(`watchers/${w.name}`, null, "DELETE");
@@ -118,9 +130,9 @@ export default function WatchPanel({ data, onChange }) {
                 <i>{w.description || w.name} · every {w.every}{w.last_error ? ` · error: ${w.last_error}` : ""}</i>
               </li>
             ))}
-            {!watchers.length && <li className="empty">Nothing watched yet.</li>}
+            {!watchers.length && !data?.error && <li className="empty">Nothing watched yet.</li>}
           </ul>
-          <button type="button" className="gate watch-new" onClick={() => { reset(); setEdit({ form: { ...BLANK }, replaces: "", details: false }); }}>
+          <button type="button" className="gate watch-new" onClick={() => { reset(); setEdit({ form: editForm(BLANK), replaces: "", details: false }); }}>
             ＋ watch something</button>
         </>
       )}
@@ -188,7 +200,7 @@ export default function WatchPanel({ data, onChange }) {
               <label>name<input {...field("name")} /></label>
               <label>every<input {...field("every")} placeholder="5m" /></label>
               <label className="wide">description<input {...field("description")} /></label>
-              <label className="wide">command (prints JSON)<textarea rows={3} {...field("command")} spellCheck={false} /></label>
+              <label className="wide">PowerShell command (prints JSON)<textarea rows={3} {...field("command")} spellCheck={false} /></label>
               <label>item key<input {...field("key")} /></label>
               <label>title<input {...field("title")} /></label>
               <label>text<input {...field("text")} /></label>

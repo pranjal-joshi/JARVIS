@@ -16,7 +16,7 @@ const left = (s) => {
 };
 const PERIOD = { m: 60, h: 3600 };
 const period = (every) => { const m = /^(\d+)([mh])$/.exec(every || ""); return m ? +m[1] * PERIOD[m[2]] : 300; };
-const TARGET = { mac: "⌘", windows: "⌘", android: "▯", hud: "◫", voice: "◖" };
+const TARGET = { mac: "⌘", laptop: "⌘", windows: "⌘", android: "▯", hud: "◫", voice: "◖" };
 
 // a thin ring that empties as the next run (or the timer's end) comes closer
 function Ring({ frac, warn }) {
@@ -83,7 +83,7 @@ export default function MonitorsPanel({ data, pulse, ghosts, active, focused, he
               </span>
               <div className="mon-main">
                 <div className="mon-title">{w.title || w.name}
-                  <span className="mon-targets">{(w.notify || []).map((t) => TARGET[t]).join(" ")}</span></div>
+                  <span className="mon-targets">{(w.notify || []).map((t) => TARGET[t]).filter(Boolean).join(" ")}</span></div>
                 <div className="mon-detail">
                   {w.recent?.[0] ? `↳ ${w.recent[0].text}` : w.description || w.name}
                 </div>

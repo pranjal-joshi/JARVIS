@@ -523,8 +523,8 @@ export function Health() {
   useEffect(() => {
     let alive = true;
     const load = () => api("services").then((r) => (r.ok ? r.json() : null))
-      .then((x) => alive && setRows(x || [{ name: "hub", state: "down", restart: "the hub isn't answering" }]))
-      .catch(() => alive && setRows([{ name: "hub", state: "down", restart: "the hub isn't answering" }]));
+      .then((x) => alive && setRows(x || [{ name: "hub", state: "down", restart: "docker compose up -d --build" }]))
+      .catch(() => alive && setRows([{ name: "hub", state: "down", restart: "docker compose up -d --build" }]));
     load();
     const t = setInterval(load, 30000);
     return () => { alive = false; clearInterval(t); };

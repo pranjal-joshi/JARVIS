@@ -18,6 +18,9 @@ const STATUS = {
   error: { code: 1, cls: "err" },
   denied: { code: 126, cls: "err", note: "denied by user" },
   timeout: { code: 124, cls: "err", note: "approval timed out" },
+  blocked: { code: 126, cls: "err", note: "blocked by policy" },
+  rejected: { code: 2, cls: "err", note: "rejected before running" },
+  "dry-run": { code: 0, cls: "ok", note: "dry run, not run" },
 };
 
 export default function SystemConsole({ lines, active, focused, pinned, onToggle }) {

@@ -39,11 +39,6 @@ export default function WebhooksPanel({ version }) {
   const example = `Make a skill called ${hook} alert with trigger webhook and match ${hook}. `
     + `Its steps: tell me in one short sentence what the webhook says. `
     + `Then send me a notification with that sentence.`;
-  // PowerShell: single-quoted strings are literal ('' is a quote), so the JSON body and secret pass untouched
-  const psq = (v) => `'${String(v).replace(/'/g, "''")}'`;
-  const ps = `Invoke-RestMethod -Method Post -Uri ${psq(url)} -Headers @{ 'X-Jarvis-Token' = ${psq(key)} } `
-    + `-ContentType 'application/json' -Body ${psq(body)}`;
-
   const copy = async (what, text) => {
     try { await navigator.clipboard.writeText(text); setCopied(what); setTimeout(() => setCopied(""), 1500); }
     catch { setNote("copy failed: select the text by hand"); }
@@ -129,10 +124,6 @@ export default function WebhooksPanel({ version }) {
           <button type="button" className="gate" onClick={test} title="Runs the matching skills now, without the secret">fire test</button>
           <button type="button" className="gate" disabled={!on} onClick={() => copy("curl", curl)}>
             {copied === "curl" ? "copied" : "copy curl"}
-          </button>
-          <button type="button" className="gate" disabled={!on} onClick={() => copy("ps", ps)}
-            title="Invoke-RestMethod for PowerShell 7 (pwsh)">
-            {copied === "ps" ? "copied" : "copy PowerShell"}
           </button>
           <button type="button" className="gate" onClick={() => copy("url", url)}>{copied === "url" ? "copied" : "copy url"}</button>
         </div>

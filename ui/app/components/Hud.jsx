@@ -375,7 +375,13 @@ export default function Hud() {
     setState("idle");
   };
   useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") { setPinned(null); setToolsOpen(false); setDevOpen(false); setSkillOpen(false); } };
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      setPinned(null);
+      setSkillOpen(false);
+      setWatchOpen(false);
+      setSettingsOpen(false);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
@@ -853,6 +859,8 @@ export default function Hud() {
       <header className="reveal" style={{ "--i": 0 }}>
         <h1 className={link === "online" ? "" : "offline"} title={`hub link ${link}`}>J.A.R.V.I.S.</h1>
         <div className="chips">
+          <span className={`chip link-chip ${link}`} role="status" aria-live="polite"
+            title={`hub link ${link}`}>hub {link}</span>
           <button type="button" className="chip new-session" onClick={newSession}
             title="Clear this conversation and start fresh (JARVIS forgets the chat; memory pages stay)">⟲ new session</button>
           <Bell feed={feed} />
@@ -999,7 +1007,7 @@ export default function Hud() {
             <span className="sr-only">{state}</span>
             {approvals.length > 0
               ? <span className="state-sub alert">awaiting your approval</span>
-              : shown.focus && <span className="state-sub">{pinned ? "pinned · esc to return" : `in ${{ kb: "knowledge map", timeline: "timeline", watch: "monitors" }[shown.focus] || "console"}`}</span>}
+              : shown.focus && <span className="state-sub">{pinned ? "pinned · esc to return" : `in ${{ kb: "knowledge map", timeline: "timeline", console: "console", watch: "monitors", notes: "notes" }[shown.focus] || shown.focus}`}</span>}
           </div>
           {jobCards.length > 0 && (
             <div className={`job-stack${jobCards.length > 1 ? " many" : ""}`} aria-label="Background jobs">

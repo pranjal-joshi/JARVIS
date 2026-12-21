@@ -74,7 +74,7 @@ export default function GuardPanel({ version }) {
       ) : <p className="kbx-dim">Loading…</p>}
 
       <h4>Evals</h4>
-      <p className="tools-note">Run <b>python scripts/eval/run_eval.py</b>: fixed prompts in dry run (nothing is saved or
+      <p className="tools-note">Run <b>python3 scripts/eval/run_eval.py</b>: fixed prompts in dry run (nothing is saved or
         sent), scored on tool choice, arguments, style and speed.</p>
       <ul className="guard-evals">
         {evals.map((r, i) => (
